@@ -35,6 +35,8 @@ import (
 	bpjshttp "simrs-backend/internal/modules/bpjs/delivery/http"
 	dataklaim "simrs-backend/internal/modules/bpjs/vclaim/monitoring/data_klaim"
 	dataklaimhttp "simrs-backend/internal/modules/bpjs/vclaim/monitoring/data_klaim/delivery/http"
+	"simrs-backend/internal/modules/catatan_pasien"
+	catatanpasienhttp "simrs-backend/internal/modules/catatan_pasien/delivery/http"
 	"simrs-backend/internal/modules/checklist_pre_operasi"
 	checklistpreoperasihttp "simrs-backend/internal/modules/checklist_pre_operasi/delivery/http"
 	"simrs-backend/internal/modules/cppt"
@@ -243,6 +245,7 @@ func main() {
 	rujukanInternalRepositori := rujukan_internal.NewRepositori(db, simrsDB)
 	rujukanInternalPoliHandler := rujukaninternalhttp.NewHandler(rujukanInternalRepositori, rujukan_internal.Ralan)
 	rujukanInternalRanapHandler := rujukaninternalhttp.NewHandler(rujukanInternalRepositori, rujukan_internal.Ranap)
+	catatanPasienHandler := catatanpasienhttp.NewHandler(catatan_pasien.NewRepositori(simrsDB))
 
 	router := gin.New()
 	router.Use(gin.Logger(), aktivitas_log.Middleware(aktivitasLogRepositori), gin.Recovery())
@@ -295,6 +298,7 @@ func main() {
 		Ventilator:              ventilatorHandler,
 		RujukanInternalPoli:     rujukanInternalPoliHandler,
 		RujukanInternalRanap:    rujukanInternalRanapHandler,
+		CatatanPasien:           catatanPasienHandler,
 	})
 	sahrulroutes.Register(router, sahrulroutes.Dependencies{})
 

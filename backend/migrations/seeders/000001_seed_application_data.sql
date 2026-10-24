@@ -246,4 +246,9 @@ INSERT INTO sidebar_pasien
 SELECT 'rujukan_internal_poli', 'Rujuk Internal Poli', 'ArrowRightToLine', JSON_ARRAY('Rawat Jalan', 'IGD/UGD'), 10, TRUE, NOW(), NOW()
 WHERE NOT EXISTS (SELECT 1 FROM sidebar_pasien WHERE kode_sidebar = 'rujukan_internal_poli');
 
+INSERT INTO sidebar_pasien
+    (kode_sidebar, nama_sidebar, ikon, daftar_modul, urutan, aktif, created_at, updated_at)
+SELECT 'catatan_pasien', 'Catatan Pasien', 'StickyNote', JSON_ARRAY('IGD/UGD', 'Rawat Jalan', 'Rawat Inap'), 15, TRUE, NOW(), NOW()
+WHERE NOT EXISTS (SELECT 1 FROM sidebar_pasien WHERE kode_sidebar = 'catatan_pasien');
+
 COMMIT;

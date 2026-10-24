@@ -15,6 +15,7 @@ import (
 	berandahttp "simrs-backend/internal/modules/beranda/delivery/http"
 	berkasdigitalhttp "simrs-backend/internal/modules/berkas_digital/delivery/http"
 	bpjshttp "simrs-backend/internal/modules/bpjs/delivery/http"
+	catatanpasienhttp "simrs-backend/internal/modules/catatan_pasien/delivery/http"
 	dataklaimhttp "simrs-backend/internal/modules/bpjs/vclaim/monitoring/data_klaim/delivery/http"
 	checklistpreoperasihttp "simrs-backend/internal/modules/checklist_pre_operasi/delivery/http"
 	cppthttp "simrs-backend/internal/modules/cppt/delivery/http"
@@ -57,6 +58,7 @@ import (
 )
 
 type Dependencies struct {
+	CatatanPasien           *catatanpasienhttp.Handler
 	SBAR                    *sbarhttp.Handler
 	JadwalOperasi           *jadwaloperasihttp.Handler
 	RisikoJatuhDewasa       *risikojatuhhttp.Handler
@@ -194,6 +196,7 @@ func Register(router *gin.Engine, dependencies Dependencies) {
 		{"/awal-medis-ranap", dependencies.AwalMedisRanap.Register},
 		{"/awal-medis-igd", dependencies.AwalMedisIgd.Register},
 		{"/resep", dependencies.Resep.Register},
+		{"/catatan-pasien", dependencies.CatatanPasien.Register},
 		{"/ventilator", dependencies.Ventilator.RegisterPasien},
 	}
 	aksesPelayananPasien := []string{"igd", "registrasi", "tindakan_ralan", "billing_ralan", "kamar_inap", "daftar_pasien_ranap"}
