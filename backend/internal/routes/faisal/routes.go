@@ -42,6 +42,7 @@ import (
 	permintaanlaboratoriumhttp "simrs-backend/internal/modules/permintaan_laboratorium/delivery/http"
 	permintaanradiologihttp "simrs-backend/internal/modules/permintaan_radiologi/delivery/http"
 	pewsanakhttp "simrs-backend/internal/modules/pews_anak/delivery/http"
+	permintaanresephttp "simrs-backend/internal/modules/permintaan_resep/delivery/http"
 	resephttp "simrs-backend/internal/modules/resep/delivery/http"
 	resumepasienhttp "simrs-backend/internal/modules/resume_pasien/delivery/http"
 	resumepasienranaphttp "simrs-backend/internal/modules/resume_pasien_ranap/delivery/http"
@@ -101,6 +102,7 @@ type Dependencies struct {
 	ResumePasien            *resumepasienhttp.Handler
 	ResumePasienRanap       *resumepasienranaphttp.Handler
 	Resep                   *resephttp.Handler
+	PermintaanResep         *permintaanresephttp.Handler
 	RiwayatPerawatan        *riwayatperawatanhttp.Handler
 	TriaseIGD               *triaseigdhttp.Handler
 	WhatsAppGateway         *whatsappgatewayhttp.Handler
@@ -160,6 +162,9 @@ func Register(router *gin.Engine, dependencies Dependencies) {
 	rujukanRanapGroup := protectedAPI.Group("/rujukan-internal-ranap")
 	rujukanRanapGroup.Use(dependencies.Autentikasi.WajibPermission("kamar_inap", "daftar_pasien_ranap"))
 	dependencies.RujukanInternalRanap.Register(rujukanRanapGroup)
+	farmasiPermintaanGroup := protectedAPI.Group("/farmasi/permintaan-resep")
+	farmasiPermintaanGroup.Use(dependencies.Autentikasi.WajibPermission("resep_dokter", "resep_obat", "penjualan_obat", "beri_obat", "obat", "*"))
+	dependencies.PermintaanResep.Register(farmasiPermintaanGroup)
 	kardeksGroup := protectedAPI.Group("/kardeks")
 	kardeksGroup.Use(dependencies.Autentikasi.WajibPermission("kamar_inap", "daftar_pasien_ranap"))
 	dependencies.Kardeks.Register(kardeksGroup)

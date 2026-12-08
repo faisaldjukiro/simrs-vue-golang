@@ -86,6 +86,8 @@ import (
 	permintaanradiologihttp "simrs-backend/internal/modules/permintaan_radiologi/delivery/http"
 	"simrs-backend/internal/modules/pews_anak"
 	pewsanakhttp "simrs-backend/internal/modules/pews_anak/delivery/http"
+	"simrs-backend/internal/modules/permintaan_resep"
+	permintaanresephttp "simrs-backend/internal/modules/permintaan_resep/delivery/http"
 	"simrs-backend/internal/modules/resep"
 	resephttp "simrs-backend/internal/modules/resep/delivery/http"
 	"simrs-backend/internal/modules/resume_pasien"
@@ -234,6 +236,8 @@ func main() {
 	resumePasienHandler := resumepasienhttp.NewHandler(resume_pasien.NewLayanan(resumePasienRepositori))
 	resepRepositori := resep.NewRepositori(simrsDB, simrsDB)
 	resepHandler := resephttp.NewHandler(resep.NewLayanan(resepRepositori))
+	permintaanResepRepositori := permintaan_resep.NewRepositori(simrsDB)
+	permintaanResepHandler := permintaanresephttp.NewHandler(permintaan_resep.NewLayanan(permintaanResepRepositori))
 	aktivitasLogRepositori := aktivitas_log.NewRepositori(db, simrsDB)
 	aktivitasLogHandler := aktivitasloghttp.NewHandler(aktivitasLogRepositori)
 	whatsappGatewayHandler := whatsappgatewayhttp.NewHandler(whatsapp_gateway.NewLayanan(
@@ -294,6 +298,7 @@ func main() {
 		ResumePasien:            resumePasienHandler,
 		ResumePasienRanap:       resumePasienRanapHandler,
 		Resep:                   resepHandler,
+		PermintaanResep:         permintaanResepHandler,
 		WhatsAppGateway:         whatsappGatewayHandler,
 		Ventilator:              ventilatorHandler,
 		RujukanInternalPoli:     rujukanInternalPoliHandler,

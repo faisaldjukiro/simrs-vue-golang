@@ -20,5 +20,9 @@
     "src/**/*.vue",
     "src/**/*.d.ts",
     "vite.config.ts"
+  ],
+  "exclude": [
+    "src/Pages_old/**"
   ]
 }
+

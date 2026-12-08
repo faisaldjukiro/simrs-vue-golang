@@ -14,6 +14,7 @@ import SepuluhPenyakitPage from "../Laporan/SepuluhPenyakit/SepuluhPenyakitPage.
 import PenggunaanBedPage from "../Laporan/PenggunaanBed/PenggunaanBedPage.vue"
 import BORLOSTOIPage from "../Laporan/BORLOSTOI/BORLOSTOIPage.vue"
 import MonitoringBedPage from "../MonitoringBed/MonitoringBedPage.vue"
+import FarmasiPage from "../Farmasi/FarmasiPage.vue"
 import ModulePlaceholder from "../../Components/Tabs/ModulePlaceholder.vue"
 import ModuleTab from "../../Components/Tabs/ModuleTab.vue"
 import UserManagementTab from "../../Components/Tabs/UserManagementTab.vue"
@@ -183,6 +184,11 @@ const {
     <MonitoringBedPage
       v-else-if="currentTab === 'Monitoring Bed'"
       :token="token"
+    />
+    <FarmasiPage
+      v-else-if="currentTab === 'Farmasi'"
+      :token="token"
+      :user="user"
     />
 
     <ModulePlaceholder
