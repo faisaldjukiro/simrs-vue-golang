@@ -14,6 +14,7 @@ var (
 	ErrSudahDivalidasi     = errors.New("resep sudah divalidasi / terlayani sebelumnya")
 	ErrPasienBPJSTanpaSEP  = errors.New("gagal validasi: pasien BPJS belum memiliki No. SEP")
 	ErrBillingTerkunci     = errors.New("data billing pasien sudah terverifikasi / dikunci")
+	ErrTidakAdaObatValid   = errors.New("minimal harus ada 1 obat atau racikan dengan jumlah lebih dari 0 untuk validasi resep")
 )
 
 type Repositori struct {
@@ -159,6 +160,32 @@ func (r *Repositori) DaftarPermintaan(ctx context.Context, f FilterPermintaan) (
 	return daftar, rows.Err()
 }
 
+func normalisasiPosisiFornas(posisi string) string {
+	if strings.EqualFold(strings.TrimSpace(posisi), "ranap") || strings.EqualFold(strings.TrimSpace(posisi), "Rawat Inap") {
+		return "ranap"
+	}
+	return "ralan"
+}
+
+// leftJoinFornasSQL menyusun JOIN obat_fornas_non_fornas aktif dengan prioritas
+// kecocokan: 1) posisi + kd_poli, 2) posisi + poli umum (NULL), 3) aturan aktif poli umum.
+func leftJoinFornasSQL(kolomKode string) string {
+	return `
+		LEFT JOIN (
+			SELECT
+				kode_brng,
+				COALESCE(
+					MAX(CASE WHEN posisi = ? AND kd_poli = ? THEN CAST(kategori AS CHAR) END),
+					MAX(CASE WHEN posisi = ? AND (kd_poli IS NULL OR kd_poli = '') THEN CAST(kategori AS CHAR) END),
+					MAX(CAST(kategori AS CHAR))
+				) AS kategori
+			FROM obat_fornas_non_fornas
+			WHERE status = 'aktif'
+			  AND (kd_poli = ? OR kd_poli IS NULL OR kd_poli = '')
+			GROUP BY kode_brng
+		) ofn ON ofn.kode_brng = ` + kolomKode + "\n"
+}
+
 func (r *Repositori) DetailPermintaan(ctx context.Context, noResep string) (*DetailPermintaanResep, error) {
 	headerQuery := `
 		SELECT 
@@ -236,6 +263,8 @@ func (r *Repositori) DetailPermintaan(ctx context.Context, noResep string) (*Det
 	header.TglPermintaan = fmt.Sprintf("%s %s", header.TglPeresepan, header.JamPeresepan)
 
 	kdBangsal := r.cariDepoDefault(ctx, header.NoRawat, header.JenisPelayanan)
+	posisiFornas := normalisasiPosisiFornas(header.JenisPelayanan)
+	kdPoliFornas := strings.TrimSpace(header.KdPoli)
 	var namaDepo string
 	if kdBangsal != "" {
 		err := r.simrsDB.QueryRowContext(ctx, `SELECT COALESCE(nm_bangsal, '') FROM bangsal WHERE kd_bangsal = ?`, kdBangsal).Scan(&namaDepo)
@@ -253,27 +282,32 @@ func (r *Repositori) DetailPermintaan(ctx context.Context, noResep string) (*Det
 			COALESCE(rd.aturan_pakai, '') AS aturan_pakai,
 			COALESCE(db.ralan, 0) AS harga,
 			COALESCE(db.h_beli, 0) AS h_beli,
-			COALESCE(gb.stok, 0) AS stok,
-			COALESCE(db.kapasitas, 1) AS kapasitas
+			COALESCE((SELECT SUM(gb.stok) FROM gudangbarang gb WHERE gb.kode_brng = rd.kode_brng AND gb.kd_bangsal = ?), 0) AS stok,
+			COALESCE(db.kapasitas, 1) AS kapasitas,
+			COALESCE(ofn.kategori, '') AS kategori_fornas
 		FROM resep_dokter rd
 		INNER JOIN databarang db ON rd.kode_brng = db.kode_brng
-		LEFT JOIN gudangbarang gb ON gb.kode_brng = rd.kode_brng AND gb.kd_bangsal = ?
+`+leftJoinFornasSQL("rd.kode_brng")+`
 		WHERE rd.no_resep = ?
 		ORDER BY db.nama_brng
-	`, kdBangsal, noResep)
+	`, kdBangsal, posisiFornas, kdPoliFornas, posisiFornas, kdPoliFornas, noResep)
 	if err != nil {
 		return nil, fmt.Errorf("gagal query item obat: %w", err)
 	}
 	defer obatRows.Close()
 
-	var obatList []ObatItem
+	obatList := []ObatItem{}
 	for obatRows.Next() {
 		var o ObatItem
-		if err := obatRows.Scan(&o.KodeBarang, &o.NamaBarang, &o.Satuan, &o.Jumlah, &o.AturanPakai, &o.Harga, &o.HBeli, &o.Stok, &o.Kapasitas); err != nil {
+		if err := obatRows.Scan(&o.KodeBarang, &o.NamaBarang, &o.Satuan, &o.Jumlah, &o.AturanPakai, &o.Harga, &o.HBeli, &o.Stok, &o.Kapasitas, &o.KategoriFornas); err != nil {
 			return nil, err
 		}
 		o.Racikan = false
+		o.AsalResep = true
 		obatList = append(obatList, o)
+	}
+	if err := obatRows.Err(); err != nil {
+		return nil, fmt.Errorf("gagal membaca daftar obat resep: %w", err)
 	}
 
 	racikRows, err := r.simrsDB.QueryContext(ctx, `
@@ -295,7 +329,7 @@ func (r *Repositori) DetailPermintaan(ctx context.Context, noResep string) (*Det
 	}
 	defer racikRows.Close()
 
-	var racikanList []RacikanItem
+	racikanList := []RacikanItem{}
 	for racikRows.Next() {
 		var rc RacikanItem
 		if err := racikRows.Scan(&rc.NoRacik, &rc.NamaRacik, &rc.KdRacik, &rc.NmMetode, &rc.JumlahDr, &rc.AturanPakai, &rc.Keterangan); err != nil {
@@ -313,43 +347,101 @@ func (r *Repositori) DetailPermintaan(ctx context.Context, noResep string) (*Det
 				COALESCE(rdrd.p2, 1) AS p2,
 				COALESCE(db.ralan, 0) AS harga,
 				COALESCE(db.h_beli, 0) AS h_beli,
-				COALESCE(gb.stok, 0) AS stok,
-				COALESCE(db.kapasitas, 1) AS kapasitas
+				COALESCE((SELECT SUM(gb.stok) FROM gudangbarang gb WHERE gb.kode_brng = rdrd.kode_brng AND gb.kd_bangsal = ?), 0) AS stok,
+				COALESCE(db.kapasitas, 1) AS kapasitas,
+				COALESCE(ofn.kategori, '') AS kategori_fornas
 			FROM resep_dokter_racikan_detail rdrd
 			INNER JOIN databarang db ON rdrd.kode_brng = db.kode_brng
-			LEFT JOIN gudangbarang gb ON gb.kode_brng = rdrd.kode_brng AND gb.kd_bangsal = ?
+`+leftJoinFornasSQL("rdrd.kode_brng")+`
 			WHERE rdrd.no_resep = ? AND rdrd.no_racik = ?
 			ORDER BY db.nama_brng
-		`, kdBangsal, noResep, rc.NoRacik)
-		if err == nil {
-			for detRows.Next() {
-				var b RacikanBahan
-				if err := detRows.Scan(&b.KodeBarang, &b.NamaBarang, &b.Satuan, &b.Jumlah, &b.Kandungan, &b.P1, &b.P2, &b.Harga, &b.HBeli, &b.Stok, &b.Kapasitas); err == nil {
-					rc.Detail = append(rc.Detail, b)
-				}
-			}
-			detRows.Close()
+		`, kdBangsal, posisiFornas, kdPoliFornas, posisiFornas, kdPoliFornas, noResep, rc.NoRacik)
+		if err != nil {
+			return nil, fmt.Errorf("gagal query bahan racikan: %w", err)
 		}
+		rc.Detail = []RacikanBahan{}
+		for detRows.Next() {
+			var b RacikanBahan
+			if err := detRows.Scan(&b.KodeBarang, &b.NamaBarang, &b.Satuan, &b.Jumlah, &b.Kandungan, &b.P1, &b.P2, &b.Harga, &b.HBeli, &b.Stok, &b.Kapasitas, &b.KategoriFornas); err != nil {
+				detRows.Close()
+				return nil, err
+			}
+			rc.Detail = append(rc.Detail, b)
+		}
+		if err := detRows.Err(); err != nil {
+			detRows.Close()
+			return nil, fmt.Errorf("gagal membaca bahan racikan: %w", err)
+		}
+		detRows.Close()
 
 		racikanList = append(racikanList, rc)
+	}
+	if err := racikRows.Err(); err != nil {
+		return nil, fmt.Errorf("gagal membaca daftar racikan resep: %w", err)
+	}
+
+	realisasiList := []ObatItem{}
+	if header.Status == "Sudah Terlayani" && header.TglPerawatan != "" && header.Jam != "" {
+		realRows, err := r.simrsDB.QueryContext(ctx, `
+			SELECT
+				dpo.kode_brng,
+				COALESCE(db.nama_brng, dpo.kode_brng) AS nama_brng,
+				COALESCE(db.kode_sat, '') AS satuan,
+				dpo.jml,
+				COALESCE(ap.aturan, '') AS aturan_pakai,
+				COALESCE(dpo.biaya_obat, 0) AS harga,
+				COALESCE(dpo.h_beli, 0) AS h_beli,
+				COALESCE((SELECT SUM(gb.stok) FROM gudangbarang gb WHERE gb.kode_brng = dpo.kode_brng AND gb.kd_bangsal = dpo.kd_bangsal), 0) AS stok,
+				COALESCE(db.kapasitas, 1) AS kapasitas,
+				COALESCE(ofn.kategori, '') AS kategori_fornas
+			FROM detail_pemberian_obat dpo
+			LEFT JOIN databarang db ON db.kode_brng = dpo.kode_brng
+`+leftJoinFornasSQL("dpo.kode_brng")+`
+			LEFT JOIN aturan_pakai ap ON ap.tgl_perawatan = dpo.tgl_perawatan
+				AND ap.jam = dpo.jam
+				AND ap.no_rawat = dpo.no_rawat
+				AND ap.kode_brng = dpo.kode_brng
+			WHERE dpo.no_rawat = ?
+			  AND dpo.tgl_perawatan = ?
+			  AND dpo.jam = ?
+			ORDER BY db.nama_brng, dpo.kode_brng
+		`, posisiFornas, kdPoliFornas, posisiFornas, kdPoliFornas, header.NoRawat, header.TglPerawatan, header.Jam)
+		if err != nil {
+			return nil, fmt.Errorf("gagal query realisasi pemberian obat: %w", err)
+		}
+		defer realRows.Close()
+
+		for realRows.Next() {
+			var o ObatItem
+			if err := realRows.Scan(&o.KodeBarang, &o.NamaBarang, &o.Satuan, &o.Jumlah, &o.AturanPakai, &o.Harga, &o.HBeli, &o.Stok, &o.Kapasitas, &o.KategoriFornas); err != nil {
+				return nil, err
+			}
+			realisasiList = append(realisasiList, o)
+		}
+		if err := realRows.Err(); err != nil {
+			return nil, fmt.Errorf("gagal membaca realisasi pemberian obat: %w", err)
+		}
 	}
 
 	header.TotalObat = len(obatList)
 	header.TotalRacik = len(racikanList)
 
 	return &DetailPermintaanResep{
-		KodeDepo: kdBangsal,
-		NamaDepo: namaDepo,
-		Header:   header,
-		Obat:     obatList,
-		Racikan:  racikanList,
+		KodeDepo:      kdBangsal,
+		NamaDepo:      namaDepo,
+		Header:        header,
+		Obat:          obatList,
+		Racikan:       racikanList,
+		RealisasiObat: realisasiList,
 	}, nil
 }
 
-func (r *Repositori) CariObat(ctx context.Context, q string, kdBangsal string) ([]ObatItem, error) {
+func (r *Repositori) CariObat(ctx context.Context, q, kdBangsal, posisi, kdPoli string) ([]ObatItem, error) {
 	if kdBangsal == "" {
 		_ = r.simrsDB.QueryRowContext(ctx, `SELECT kd_bangsal FROM set_lokasi LIMIT 1`).Scan(&kdBangsal)
 	}
+	posisiFornas := normalisasiPosisiFornas(posisi)
+	kdPoliFornas := strings.TrimSpace(kdPoli)
 
 	like := "%" + strings.TrimSpace(q) + "%"
 	query := `
@@ -359,16 +451,19 @@ func (r *Repositori) CariObat(ctx context.Context, q string, kdBangsal string) (
 			COALESCE(db.kode_sat, '') AS satuan,
 			COALESCE(db.ralan, 0) AS harga,
 			COALESCE(db.h_beli, 0) AS h_beli,
-			COALESCE(gb.stok, 0) AS stok,
-			COALESCE(db.kapasitas, 1) AS kapasitas
+			COALESCE(SUM(gb.stok), 0) AS stok,
+			COALESCE(db.kapasitas, 1) AS kapasitas,
+			COALESCE(MAX(ofn.kategori), '') AS kategori_fornas
 		FROM databarang db
 		LEFT JOIN gudangbarang gb ON gb.kode_brng = db.kode_brng AND gb.kd_bangsal = ?
+` + leftJoinFornasSQL("db.kode_brng") + `
 		WHERE db.status = '1' AND (db.kode_brng LIKE ? OR db.nama_brng LIKE ?)
+		GROUP BY db.kode_brng, db.nama_brng, db.kode_sat, db.ralan, db.h_beli, db.kapasitas
 		ORDER BY db.nama_brng
 		LIMIT 50
 	`
 
-	rows, err := r.simrsDB.QueryContext(ctx, query, kdBangsal, like, like)
+	rows, err := r.simrsDB.QueryContext(ctx, query, kdBangsal, posisiFornas, kdPoliFornas, posisiFornas, kdPoliFornas, like, like)
 	if err != nil {
 		return nil, err
 	}
@@ -377,7 +472,7 @@ func (r *Repositori) CariObat(ctx context.Context, q string, kdBangsal string) (
 	var hasil []ObatItem
 	for rows.Next() {
 		var o ObatItem
-		if err := rows.Scan(&o.KodeBarang, &o.NamaBarang, &o.Satuan, &o.Harga, &o.HBeli, &o.Stok, &o.Kapasitas); err != nil {
+		if err := rows.Scan(&o.KodeBarang, &o.NamaBarang, &o.Satuan, &o.Harga, &o.HBeli, &o.Stok, &o.Kapasitas, &o.KategoriFornas); err != nil {
 			return nil, err
 		}
 		o.Jumlah = 1
@@ -387,7 +482,57 @@ func (r *Repositori) CariObat(ctx context.Context, q string, kdBangsal string) (
 	return hasil, rows.Err()
 }
 
+type itemPemberian struct {
+	kodeBrng    string
+	jml         float64
+	aturanPakai string
+}
+
+func kumpulkanItemPemberian(req RequestValidasi) []itemPemberian {
+	daftar := make([]itemPemberian, 0, len(req.Obat))
+	indeks := make(map[string]int)
+
+	tambah := func(kode string, jml float64, aturan string) {
+		kode = strings.TrimSpace(kode)
+		if kode == "" || jml <= 0 {
+			return
+		}
+		aturan = strings.TrimSpace(aturan)
+		if idx, ada := indeks[kode]; ada {
+			daftar[idx].jml += jml
+			if daftar[idx].aturanPakai == "" && aturan != "" {
+				daftar[idx].aturanPakai = aturan
+			}
+			return
+		}
+		indeks[kode] = len(daftar)
+		daftar = append(daftar, itemPemberian{
+			kodeBrng:    kode,
+			jml:         jml,
+			aturanPakai: aturan,
+		})
+	}
+
+	for _, o := range req.Obat {
+		tambah(o.KodeBarang, o.Jumlah, o.AturanPakai)
+	}
+	for _, rc := range req.Racikan {
+		if rc.JumlahDr <= 0 {
+			continue
+		}
+		for _, det := range rc.Detail {
+			tambah(det.KodeBarang, det.Jumlah, rc.AturanPakai)
+		}
+	}
+	return daftar
+}
+
 func (r *Repositori) ValidasiResep(ctx context.Context, req RequestValidasi) error {
+	daftarPemberian := kumpulkanItemPemberian(req)
+	if len(daftarPemberian) == 0 {
+		return ErrTidakAdaObatValid
+	}
+
 	// 1. Cek status resep saat ini
 	var belumTerlayani bool
 	var noRawat, statusRawat string
@@ -452,89 +597,34 @@ func (r *Repositori) ValidasiResep(ctx context.Context, req RequestValidasi) err
 	}
 	defer tx.Rollback()
 
-	// 5. Update tabel resep_dokter dan resep_dokter_racikan sesuai hasil telaah apoteker
-	for _, t := range []string{"resep_dokter_racikan_detail", "resep_dokter_racikan", "resep_dokter"} {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+t+" WHERE no_resep = ?", req.NoResep); err != nil {
-			return err
-		}
+	// Kunci baris resep_obat untuk mencegah validasi ganda bersamaan.
+	var masihBelumTerlayani bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT `+kondisiBelumTerlayani+`
+		FROM resep_obat ro
+		WHERE ro.no_resep = ?
+		FOR UPDATE
+	`, req.NoResep).Scan(&masihBelumTerlayani); err != nil {
+		return err
+	}
+	if !masihBelumTerlayani {
+		return ErrSudahDivalidasi
 	}
 
-	// Re-insert obat dokter yang divalidasi
-	for _, o := range req.Obat {
-		if o.KodeBarang == "" || o.Jumlah <= 0 {
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO resep_dokter(no_resep, kode_brng, jml, aturan_pakai) 
-			VALUES(?, ?, ?, ?)
-		`, req.NoResep, o.KodeBarang, o.Jumlah, o.AturanPakai); err != nil {
-			return err
-		}
-	}
-
-	// Re-insert racikan
-	for idx, rc := range req.Racikan {
-		noRacik := fmt.Sprintf("%d", idx+1)
-		if rc.NamaRacik == "" {
-			rc.NamaRacik = fmt.Sprintf("Racikan %d", idx+1)
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO resep_dokter_racikan(no_resep, no_racik, nama_racik, kd_racik, jml_dr, aturan_pakai, keterangan)
-			VALUES(?, ?, ?, ?, ?, ?, ?)
-		`, req.NoResep, noRacik, rc.NamaRacik, rc.KdRacik, rc.JumlahDr, rc.AturanPakai, rc.Keterangan); err != nil {
-			return err
-		}
-
-		for _, det := range rc.Detail {
-			if det.KodeBarang == "" || det.Jumlah <= 0 {
-				continue
-			}
-			p1 := det.P1
-			if p1 <= 0 {
-				p1 = 1
-			}
-			p2 := det.P2
-			if p2 <= 0 {
-				p2 = 1
-			}
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO resep_dokter_racikan_detail(no_resep, no_racik, kode_brng, jml, p1, p2, kandungan)
-				VALUES(?, ?, ?, ?, ?, ?, ?)
-			`, req.NoResep, noRacik, det.KodeBarang, det.Jumlah, p1, p2, det.Kandungan); err != nil {
-				return err
-			}
-		}
-	}
-
-	// 6. Masukkan ke detail_pemberian_obat & potong stok di gudangbarang
+	// 5. Lapisan dispensing: pertahankan resep_dokter & resep_dokter_racikan asli dokter.
+	//    Hanya catat obat yang benar-benar diberikan ke detail_pemberian_obat & potong stok.
 	sttsLayanan := "Ralan"
 	if strings.EqualFold(statusRawat, "ranap") {
 		sttsLayanan = "Ranap"
 	}
 
-	// Proses obat non-racik
-	for _, o := range req.Obat {
-		if o.KodeBarang == "" || o.Jumlah <= 0 {
-			continue
-		}
-		if err := r.simpanPemberianDanStok(ctx, tx, tglSkrg, jamSkrg, noRawat, o.KodeBarang, o.Jumlah, o.AturanPakai, sttsLayanan, kdBangsal, req.Petugas); err != nil {
+	for _, item := range daftarPemberian {
+		if err := r.simpanPemberianDanStok(ctx, tx, tglSkrg, jamSkrg, noRawat, item.kodeBrng, item.jml, item.aturanPakai, sttsLayanan, kdBangsal, req.Petugas); err != nil {
 			return err
 		}
 	}
 
-	// Proses bahan obat racikan
-	for _, rc := range req.Racikan {
-		for _, det := range rc.Detail {
-			if det.KodeBarang == "" || det.Jumlah <= 0 {
-				continue
-			}
-			if err := r.simpanPemberianDanStok(ctx, tx, tglSkrg, jamSkrg, noRawat, det.KodeBarang, det.Jumlah, rc.AturanPakai, sttsLayanan, kdBangsal, req.Petugas); err != nil {
-				return err
-			}
-		}
-	}
-
-	// 7. Update resep_obat menjadi 'Sudah Terlayani'
+	// 6. Update resep_obat menjadi 'Sudah Terlayani'
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE resep_obat 
 		SET tgl_perawatan = ?, jam = ? 
@@ -554,18 +644,16 @@ func (r *Repositori) simpanPemberianDanStok(
 	aturanPakai, statusLayanan, kdBangsal, kdPetugas string,
 ) error {
 	var hBeli, ralan float64
-	var kapasitas float64 = 1
-	_ = tx.QueryRowContext(ctx, `
-		SELECT COALESCE(h_beli, 0), COALESCE(ralan, 0), COALESCE(kapasitas, 1) 
-		FROM databarang 
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COALESCE(h_beli, 0), COALESCE(ralan, 0)
+		FROM databarang
 		WHERE kode_brng = ?
-	`, kodeBrng).Scan(&hBeli, &ralan, &kapasitas)
-
-	if kapasitas <= 0 {
-		kapasitas = 1
+	`, kodeBrng).Scan(&hBeli, &ralan); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("gagal membaca harga obat (%s): %w", kodeBrng, err)
 	}
 
-	jmlPotong := jml / kapasitas
+	// jml sudah berada dalam satuan jual/pemberian (tablet/kapsul/botol), tidak dibagi kapasitas kandungan.
+	jmlPotong := jml
 	total := ralan * jmlPotong
 
 	// Insert detail_pemberian_obat
@@ -582,7 +670,7 @@ func (r *Repositori) simpanPemberianDanStok(
 	// Simpan aturan pakai jika ada
 	if strings.TrimSpace(aturanPakai) != "" {
 		_, _ = tx.ExecContext(ctx, `
-			INSERT IGNORE INTO aturan_pakai(tgl_perawatan, jam, no_rawat, kode_brng, aturan_pakai)
+			INSERT IGNORE INTO aturan_pakai(tgl_perawatan, jam, no_rawat, kode_brng, aturan)
 			VALUES(?, ?, ?, ?, ?)
 		`, tgl, jam, noRawat, kodeBrng, aturanPakai)
 	}

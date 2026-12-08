@@ -32,11 +32,11 @@ func (l *Layanan) DetailPermintaan(ctx context.Context, noResep string) (*Detail
 	return l.repo.DetailPermintaan(ctx, noResep)
 }
 
-func (l *Layanan) CariObat(ctx context.Context, q, kdBangsal string) ([]ObatItem, error) {
+func (l *Layanan) CariObat(ctx context.Context, q, kdBangsal, posisi, kdPoli string) ([]ObatItem, error) {
 	if len(strings.TrimSpace(q)) < 2 {
 		return []ObatItem{}, nil
 	}
-	return l.repo.CariObat(ctx, q, kdBangsal)
+	return l.repo.CariObat(ctx, q, kdBangsal, posisi, kdPoli)
 }
 
 func (l *Layanan) ValidasiResep(ctx context.Context, req RequestValidasi) error {
@@ -47,4 +47,3 @@ func (l *Layanan) ValidasiResep(ctx context.Context, req RequestValidasi) error 
 	}
 	return l.repo.ValidasiResep(ctx, req)
 }
-

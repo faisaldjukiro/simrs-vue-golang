@@ -10,6 +10,11 @@ import {
 } from './api'
 import { useNotifikasi } from '../../lib/shared/useNotifikasi'
 
+export interface ObatTelaahItem extends ObatItemDto {
+  asal_resep?: boolean
+  jml_awal?: number
+}
+
 export interface ItemObatKeranjang {
   id: string
   kode_obat: string
@@ -64,14 +69,18 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
   const permintaanTerpilih = ref<ItemPermintaanResepDto | null>(null)
 
   // State Form Telaah / Edit Obat Apotek
-  const obatTelaah = ref<ObatItemDto[]>([])
+  const obatTelaah = ref<ObatTelaahItem[]>([])
   const racikanTelaah = ref<RacikanItemDto[]>([])
+  const realisasiObatTelaah = ref<ObatItemDto[]>([])
   const depoStok = ref('')
+  const kodeDepoStok = ref('')
+  const detailError = ref('')
 
   // State Live Search Obat Pengganti
   const keywordCariObat = ref('')
   const hasilCariObat = ref<ObatItemDto[]>([])
   const mencariObat = ref(false)
+  const sudahCariObat = ref(false)
 
   const daftarPermintaanResep = ref<ItemPermintaanResepDto[]>([])
 
@@ -119,64 +128,154 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
 
   async function bukaDetailPermintaan(item: ItemPermintaanResepDto) {
     depoStok.value = ''
+    kodeDepoStok.value = ''
+    detailError.value = ''
     permintaanTerpilih.value = { ...item }
     modalDetailPermintaan.value = true
     loadingDetail.value = true
-    keywordCariObat.value = ''
-    hasilCariObat.value = []
+    resetCariObatPengganti()
+    realisasiObatTelaah.value = []
 
     try {
       const res = await fetchDetailPermintaanResep(item.no_resep, props?.token)
       if (res && res.header) {
+        kodeDepoStok.value = res.kode_depo || ''
         depoStok.value = res.nama_depo || res.kode_depo || 'Informasi depo belum tersedia dari server'
         permintaanTerpilih.value = res.header
-        obatTelaah.value = res.obat ? JSON.parse(JSON.stringify(res.obat)) : []
+        const daftarObat = Array.isArray(res.obat) ? JSON.parse(JSON.stringify(res.obat)) : []
+        obatTelaah.value = daftarObat.map((o: ObatItemDto) => ({
+          ...o,
+          asal_resep: o.asal_resep ?? true,
+          jml_awal: Number(o.jml || 0),
+        }))
         racikanTelaah.value = res.racikan ? JSON.parse(JSON.stringify(res.racikan)) : []
+        realisasiObatTelaah.value = Array.isArray(res.realisasi_obat) ? JSON.parse(JSON.stringify(res.realisasi_obat)) : []
       }
     } catch (err: any) {
-      console.warn('Gagal fetch detail obat dari API:', err?.message)
+      const msg = err?.message || 'Gagal memuat rincian resep dari server.'
+      console.warn('Gagal fetch detail obat dari API:', msg)
+      detailError.value = msg
       obatTelaah.value = []
       racikanTelaah.value = []
+      realisasiObatTelaah.value = []
     } finally {
       loadingDetail.value = false
     }
   }
 
   // Aksi Telaah Obat
-  async function cariObatPengganti() {
-    if (!keywordCariObat.value || keywordCariObat.value.trim().length < 2) {
+  let cariObatSeq = 0
+
+  async function cariObatPengganti(silentShortKeyword = false) {
+    const keyword = keywordCariObat.value.trim()
+    const seq = ++cariObatSeq
+    if (keyword.length < 2) {
       hasilCariObat.value = []
+      sudahCariObat.value = false
+      mencariObat.value = false
+      if (keyword.length > 0 && !silentShortKeyword) {
+        notifikasi.peringatan('Ketik minimal 2 karakter nama obat atau kode barang.')
+      }
       return
     }
     mencariObat.value = true
+    sudahCariObat.value = false
     try {
-      const list = await cariObatFarmasi(keywordCariObat.value, '', props?.token)
+      const posisi = permintaanTerpilih.value?.jenis_pelayanan === 'Rawat Inap' ? 'ranap' : 'ralan'
+      const kdPoli = permintaanTerpilih.value?.kd_poli || ''
+      const list = await cariObatFarmasi(
+        keyword,
+        {
+          kdBangsal: kodeDepoStok.value,
+          posisi,
+          kdPoli,
+        },
+        props?.token,
+      )
+      if (seq !== cariObatSeq) return
       hasilCariObat.value = Array.isArray(list) ? list : []
+      sudahCariObat.value = true
     } catch (err: any) {
+      if (seq !== cariObatSeq) return
       console.error('Gagal cari obat:', err)
       hasilCariObat.value = []
+      sudahCariObat.value = true
+      notifikasi.gagal(err?.message || 'Gagal mencari obat pengganti.')
     } finally {
-      mencariObat.value = false
+      if (seq === cariObatSeq) {
+        mencariObat.value = false
+      }
     }
   }
 
-  function pilihObatPengganti(obat: ObatItemDto) {
-    // Tambahkan ke obat telaah
+  function resetCariObatPengganti() {
+    cariObatSeq++
+    keywordCariObat.value = ''
+    hasilCariObat.value = []
+    sudahCariObat.value = false
+    mencariObat.value = false
+  }
+
+  function pilihObatPengganti(obat: ObatItemDto): string | null {
+    const existing = obatTelaah.value.find(item => item.kode_brng === obat.kode_brng)
+    if (existing) {
+      if (Number(existing.jml) <= 0) {
+        existing.jml = existing.jml_awal && existing.jml_awal > 0 ? existing.jml_awal : 1
+        resetCariObatPengganti()
+        notifikasi.sukses(`Obat ${obat.nama_brng} diaktifkan kembali pada daftar pelayanan.`)
+        return existing.kode_brng
+      }
+      notifikasi.peringatan(`Obat ${obat.nama_brng} sudah ada di daftar telaah. Silakan ubah Qty langsung pada tabel.`)
+      return null
+    }
+
     obatTelaah.value.push({
       ...obat,
       jml: 1,
+      jml_awal: 1,
       aturan_pakai: '3 x 1 sesudah makan',
       racikan: false,
+      asal_resep: false,
+      kategori_fornas: obat.kategori_fornas || '',
     })
-    keywordCariObat.value = ''
-    hasilCariObat.value = []
+    resetCariObatPengganti()
     notifikasi.sukses(`Obat ${obat.nama_brng} berhasil ditambahkan ke daftar pelayanan.`)
+    return obat.kode_brng
+  }
+
+  function toggleTidakDilayani(index: number) {
+    const target = obatTelaah.value[index]
+    if (!target) return
+    if (Number(target.jml) > 0) {
+      target.jml = 0
+    } else {
+      target.jml = target.jml_awal && target.jml_awal > 0 ? target.jml_awal : 1
+    }
+  }
+
+  function hapusObatTelaah(index: number) {
+    const target = obatTelaah.value[index]
+    if (!target || target.asal_resep !== false) return
+    obatTelaah.value.splice(index, 1)
+    notifikasi.info(`Obat tambahan ${target.nama_brng} dihapus dari daftar telaah.`)
   }
 
   async function prosesValidasiResep() {
     if (!permintaanTerpilih.value) return
-    if (obatTelaah.value.length === 0 && racikanTelaah.value.length === 0) {
-      notifikasi.peringatan('Minimal harus ada 1 obat untuk validasi resep!')
+
+    const adaQtyNegatif = obatTelaah.value.some(item => !Number.isFinite(Number(item.jml)) || Number(item.jml) < 0)
+      || racikanTelaah.value.some(rc => (rc.detail || []).some(det => !Number.isFinite(Number(det.jml)) || Number(det.jml) < 0))
+    if (adaQtyNegatif) {
+      notifikasi.peringatan('Jumlah obat tidak boleh negatif.')
+      return
+    }
+
+    const adaObatAktif = obatTelaah.value.some(item => Number(item.jml) > 0)
+    const adaRacikanAktif = racikanTelaah.value.some(
+      rc => Number(rc.jml_dr) > 0 && (rc.detail || []).some(det => Number(det.jml) > 0),
+    )
+    if (!adaObatAktif && !adaRacikanAktif) {
+      notifikasi.peringatan('Minimal harus ada 1 obat atau racikan dengan jumlah lebih dari 0 untuk validasi resep!')
       return
     }
 
@@ -185,6 +284,7 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
       const res = await simpanValidasiResep({
         no_resep: permintaanTerpilih.value.no_resep,
         no_rawat: permintaanTerpilih.value.no_rawat,
+        kd_bangsal: kodeDepoStok.value || undefined,
         obat: obatTelaah.value,
         racikan: racikanTelaah.value,
       }, props?.token)
@@ -463,14 +563,21 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
     permintaanTerpilih,
     obatTelaah,
     racikanTelaah,
+    realisasiObatTelaah,
     depoStok,
+    kodeDepoStok,
+    detailError,
     keywordCariObat,
     hasilCariObat,
     mencariObat,
+    sudahCariObat,
     muatPermintaanResep,
     bukaDetailPermintaan,
     cariObatPengganti,
+    resetCariObatPengganti,
     pilihObatPengganti,
+    toggleTidakDilayani,
+    hapusObatTelaah,
     prosesValidasiResep,
     // Tab 2
     filterResepDepan,

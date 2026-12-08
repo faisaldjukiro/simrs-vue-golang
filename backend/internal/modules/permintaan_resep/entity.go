@@ -36,30 +36,33 @@ type ItemPermintaanResep struct {
 }
 
 type ObatItem struct {
-	KodeBarang  string  `json:"kode_brng"`
-	NamaBarang  string  `json:"nama_brng"`
-	Satuan      string  `json:"satuan"`
-	Jumlah      float64 `json:"jml"`
-	AturanPakai string  `json:"aturan_pakai"`
-	Harga       float64 `json:"harga"`
-	HBeli       float64 `json:"h_beli"`
-	Stok        float64 `json:"stok"`
-	Kapasitas   float64 `json:"kapasitas"`
-	Racikan     bool    `json:"racikan"`
+	KodeBarang     string  `json:"kode_brng"`
+	NamaBarang     string  `json:"nama_brng"`
+	Satuan         string  `json:"satuan"`
+	Jumlah         float64 `json:"jml"`
+	AturanPakai    string  `json:"aturan_pakai"`
+	Harga          float64 `json:"harga"`
+	HBeli          float64 `json:"h_beli"`
+	Stok           float64 `json:"stok"`
+	Kapasitas      float64 `json:"kapasitas"`
+	Racikan        bool    `json:"racikan"`
+	AsalResep      bool    `json:"asal_resep,omitempty"`
+	KategoriFornas string  `json:"kategori_fornas"`
 }
 
 type RacikanBahan struct {
-	KodeBarang string  `json:"kode_brng"`
-	NamaBarang string  `json:"nama_brng"`
-	Satuan     string  `json:"satuan"`
-	Jumlah     float64 `json:"jml"`
-	Kandungan  string  `json:"kandungan"`
-	P1         float64 `json:"p1"`
-	P2         float64 `json:"p2"`
-	Harga      float64 `json:"harga"`
-	HBeli      float64 `json:"h_beli"`
-	Stok       float64 `json:"stok"`
-	Kapasitas  float64 `json:"kapasitas"`
+	KodeBarang     string  `json:"kode_brng"`
+	NamaBarang     string  `json:"nama_brng"`
+	Satuan         string  `json:"satuan"`
+	Jumlah         float64 `json:"jml"`
+	Kandungan      string  `json:"kandungan"`
+	P1             float64 `json:"p1"`
+	P2             float64 `json:"p2"`
+	Harga          float64 `json:"harga"`
+	HBeli          float64 `json:"h_beli"`
+	Stok           float64 `json:"stok"`
+	Kapasitas      float64 `json:"kapasitas"`
+	KategoriFornas string  `json:"kategori_fornas"`
 }
 
 type RacikanItem struct {
@@ -74,11 +77,12 @@ type RacikanItem struct {
 }
 
 type DetailPermintaanResep struct {
-	KodeDepo string              `json:"kode_depo"`
-	NamaDepo string              `json:"nama_depo"`
-	Header   ItemPermintaanResep `json:"header"`
-	Obat     []ObatItem          `json:"obat"`
-	Racikan  []RacikanItem       `json:"racikan"`
+	KodeDepo      string              `json:"kode_depo"`
+	NamaDepo      string              `json:"nama_depo"`
+	Header        ItemPermintaanResep `json:"header"`
+	Obat          []ObatItem          `json:"obat"`
+	Racikan       []RacikanItem       `json:"racikan"`
+	RealisasiObat []ObatItem          `json:"realisasi_obat"`
 }
 
 type RequestValidasi struct {

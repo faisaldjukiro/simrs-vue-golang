@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ArrowUpRight, CheckCircle2, Eye, ListFilter, Plus, Search, X } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, Eye, ListFilter, Plus, RotateCcw, Search, Trash2, X } from '@lucide/vue'
 import Column from 'primevue/column'
 import DataTable from '../../../Components/Ui/DataTable.vue'
 import FormInput from '../../../Components/Ui/FormInput.vue'
@@ -9,8 +10,341 @@ const props = defineProps<{
 }>()
 
 function formatStokDepo(stok: number): string {
-  return stok.toFixed(2).replace(/\.00$/, '')
+  return Number(stok || 0).toFixed(2).replace(/\.00$/, '')
 }
+
+function isNonFornas(kategori?: string): boolean {
+  return String(kategori || '').trim().toLowerCase().includes('non')
+}
+
+function formatLabelFornas(kategori?: string): string {
+  const nilai = String(kategori || '').trim()
+  if (!nilai) return '-'
+  if (nilai.toLowerCase().includes('non')) return 'Non-Fornas'
+  if (nilai.toLowerCase() === 'fornas') return 'Fornas'
+  return nilai
+}
+
+function isBpjsKesehatan(caraBayar?: string): boolean {
+  const bayar = String(caraBayar || '').trim().toLowerCase()
+  return bayar.includes('bpjs') && !bayar.includes('ketenagakerjaan')
+}
+
+function sepJikaBpjs(caraBayar?: string, noSep?: string): string {
+  const sep = String(noSep || '').trim()
+  if (!isBpjsKesehatan(caraBayar) || !sep || sep === '-') return ''
+  return sep
+}
+
+const bisaDiedit = computed(() => props.farmasi.permintaanTerpilih?.status === 'Belum Terlayani')
+
+const perluPeringatanSep = computed(() => {
+  const item = props.farmasi.permintaanTerpilih
+  if (!item || !bisaDiedit.value) return false
+  const jenis = String(item.jenis_pelayanan || '').trim().toUpperCase()
+  if (jenis === 'IGD') return false
+  return isBpjsKesehatan(item.cara_bayar) && !sepJikaBpjs(item.cara_bayar, item.no_sep)
+})
+
+const totalItemAktif = computed(() => {
+  const nonRacik = (props.farmasi.obatTelaah || []).filter((item: any) => Number(item.jml) > 0).length
+  const racik = (props.farmasi.racikanTelaah || []).filter(
+    (rc: any) => Number(rc.jml_dr) > 0 && (rc.detail || []).some((det: any) => Number(det.jml) > 0),
+  ).length
+  return nonRacik + racik
+})
+
+const kodeRealisasiSet = computed(() => new Set((props.farmasi.realisasiObatTelaah || []).map((item: any) => item.kode_brng)))
+
+const tampilkanRealisasiTerpisah = computed(
+  () => !bisaDiedit.value && Array.isArray(props.farmasi.realisasiObatTelaah) && props.farmasi.realisasiObatTelaah.length > 0,
+)
+
+const inputTambahObatRef = ref<HTMLInputElement | null>(null)
+const dropdownRef = ref<HTMLDivElement | null>(null)
+const modalBodyRef = ref<HTMLDivElement | null>(null)
+const optionRefs = ref<HTMLElement[]>([])
+const dropdownAktif = ref(false)
+const activeOptionIndex = ref(-1)
+const dropdownStyle = ref<Record<string, string>>({})
+const qtyInputMap = new Map<string, HTMLInputElement>()
+let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+function setQtyInputRef(kodeBrng: string, el: unknown) {
+  if (el instanceof HTMLInputElement) {
+    qtyInputMap.set(kodeBrng, el)
+  } else {
+    qtyInputMap.delete(kodeBrng)
+  }
+}
+
+function setOptionRef(el: unknown, idx: number) {
+  if (el instanceof HTMLElement) {
+    optionRefs.value[idx] = el
+  }
+}
+
+const dropdownTambahTerbuka = computed(() => {
+  if (!props.farmasi.modalDetailPermintaan || !bisaDiedit.value || !dropdownAktif.value) return false
+  const kw = String(props.farmasi.keywordCariObat || '').trim()
+  if (kw.length < 2) return false
+  return Boolean(
+    props.farmasi.mencariObat
+    || (props.farmasi.hasilCariObat && props.farmasi.hasilCariObat.length > 0)
+    || props.farmasi.sudahCariObat,
+  )
+})
+
+const activeDescendantId = computed(() => {
+  if (!dropdownTambahTerbuka.value || activeOptionIndex.value < 0) return undefined
+  return `telaah-obat-opt-${activeOptionIndex.value}`
+})
+
+function perbaruiPosisiDropdown() {
+  const el = inputTambahObatRef.value
+  if (!el || !dropdownTambahTerbuka.value) return
+
+  const rect = el.getBoundingClientRect()
+  const bodyEl = modalBodyRef.value
+  if (bodyEl) {
+    const bodyRect = bodyEl.getBoundingClientRect()
+    if (rect.bottom < bodyRect.top || rect.top > bodyRect.bottom) {
+      dropdownAktif.value = false
+      return
+    }
+  }
+
+  const margin = 6
+  const maxTinggiIdeal = 276
+  const ruangBawah = window.innerHeight - rect.bottom - margin
+  const ruangAtas = rect.top - margin
+  const bukaKeAtas = ruangBawah < 210 && ruangAtas > ruangBawah
+  const maxHeight = Math.max(150, Math.min(maxTinggiIdeal, (bukaKeAtas ? ruangAtas : ruangBawah) - 8))
+  const lebar = Math.min(Math.max(rect.width, 520), window.innerWidth - 32)
+  const kiri = Math.max(16, Math.min(rect.left, window.innerWidth - lebar - 16))
+
+  dropdownStyle.value = bukaKeAtas
+    ? {
+        position: 'fixed',
+        left: `${kiri}px`,
+        bottom: `${window.innerHeight - rect.top + margin}px`,
+        width: `${lebar}px`,
+        maxHeight: `${maxHeight}px`,
+      }
+    : {
+        position: 'fixed',
+        left: `${kiri}px`,
+        top: `${rect.bottom + margin}px`,
+        width: `${lebar}px`,
+        maxHeight: `${maxHeight}px`,
+      }
+}
+
+async function scrollOptionAktifKeTampilan() {
+  await nextTick()
+  const el = optionRefs.value[activeOptionIndex.value]
+  el?.scrollIntoView({ block: 'nearest' })
+}
+
+function tutupDropdownTambahObat() {
+  dropdownAktif.value = false
+  activeOptionIndex.value = -1
+}
+
+function bersihkanInputTambahObat() {
+  if (debounceTimer) clearTimeout(debounceTimer)
+  tutupDropdownTambahObat()
+  props.farmasi.resetCariObatPengganti()
+  nextTick(() => {
+    inputTambahObatRef.value?.focus()
+  })
+}
+
+function onFocusTambahObat() {
+  const kw = String(props.farmasi.keywordCariObat || '').trim()
+  if (kw.length >= 2 && ((props.farmasi.hasilCariObat || []).length > 0 || props.farmasi.sudahCariObat || props.farmasi.mencariObat)) {
+    dropdownAktif.value = true
+    if ((props.farmasi.hasilCariObat || []).length > 0 && activeOptionIndex.value < 0) {
+      activeOptionIndex.value = 0
+    }
+    nextTick(perbaruiPosisiDropdown)
+  }
+}
+
+function onInputTambahObat() {
+  if (debounceTimer) clearTimeout(debounceTimer)
+  const kw = String(props.farmasi.keywordCariObat || '').trim()
+  if (kw.length < 2) {
+    tutupDropdownTambahObat()
+    props.farmasi.hasilCariObat = []
+    props.farmasi.sudahCariObat = false
+    props.farmasi.mencariObat = false
+    return
+  }
+  dropdownAktif.value = true
+  nextTick(perbaruiPosisiDropdown)
+  debounceTimer = setTimeout(() => {
+    props.farmasi.cariObatPengganti(true)
+  }, 220)
+}
+
+async function pilihObatDariDropdown(obat: any) {
+  if (!obat) return
+  if (debounceTimer) clearTimeout(debounceTimer)
+  const kodeTerpilih = props.farmasi.pilihObatPengganti(obat)
+  tutupDropdownTambahObat()
+  if (kodeTerpilih) {
+    await nextTick()
+    const qtyEl = qtyInputMap.get(kodeTerpilih)
+    if (qtyEl) {
+      qtyEl.focus()
+      qtyEl.select()
+      qtyEl.scrollIntoView({ block: 'nearest' })
+    }
+  }
+}
+
+function onKeydownTambahObat(event: KeyboardEvent) {
+  const hasil: any[] = props.farmasi.hasilCariObat || []
+  const kw = String(props.farmasi.keywordCariObat || '').trim()
+
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    if (!dropdownAktif.value && kw.length >= 2) {
+      if (hasil.length > 0 || props.farmasi.sudahCariObat) {
+        dropdownAktif.value = true
+        activeOptionIndex.value = hasil.length > 0 ? 0 : -1
+        nextTick(perbaruiPosisiDropdown)
+        scrollOptionAktifKeTampilan()
+        return
+      }
+      if (!props.farmasi.mencariObat) {
+        dropdownAktif.value = true
+        props.farmasi.cariObatPengganti(true)
+      }
+      return
+    }
+    if (hasil.length > 0) {
+      activeOptionIndex.value = (activeOptionIndex.value + 1) % hasil.length
+      scrollOptionAktifKeTampilan()
+    }
+    return
+  }
+
+  if (event.key === 'ArrowUp') {
+    if (dropdownTambahTerbuka.value && hasil.length > 0) {
+      event.preventDefault()
+      activeOptionIndex.value = activeOptionIndex.value <= 0 ? hasil.length - 1 : activeOptionIndex.value - 1
+      scrollOptionAktifKeTampilan()
+    }
+    return
+  }
+
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    event.stopPropagation()
+    if (debounceTimer) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
+    if (kw.length < 2) {
+      props.farmasi.cariObatPengganti(false)
+      return
+    }
+    if (hasil.length > 0 && dropdownTambahTerbuka.value) {
+      const idx = activeOptionIndex.value >= 0 && activeOptionIndex.value < hasil.length ? activeOptionIndex.value : 0
+      pilihObatDariDropdown(hasil[idx])
+      return
+    }
+    if (!props.farmasi.mencariObat) {
+      dropdownAktif.value = true
+      nextTick(perbaruiPosisiDropdown)
+      props.farmasi.cariObatPengganti(false)
+    }
+    return
+  }
+
+  if (event.key === 'Escape') {
+    if (dropdownTambahTerbuka.value || dropdownAktif.value) {
+      event.preventDefault()
+      event.stopPropagation()
+      tutupDropdownTambahObat()
+    }
+  }
+}
+
+function onPointerDownGlobal(event: PointerEvent) {
+  if (!dropdownAktif.value) return
+  const target = event.target as Node | null
+  if (!target) return
+  const searchBox = inputTambahObatRef.value?.closest('.telaah-inline-search')
+  if (searchBox?.contains(target) || dropdownRef.value?.contains(target)) {
+    return
+  }
+  tutupDropdownTambahObat()
+}
+
+function onModalKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  if (dropdownTambahTerbuka.value || dropdownAktif.value) {
+    event.preventDefault()
+    tutupDropdownTambahObat()
+    return
+  }
+  if (props.farmasi.modalDetailPermintaan && !props.farmasi.savingValidasi) {
+    props.farmasi.modalDetailPermintaan = false
+  }
+}
+
+watch(
+  () => props.farmasi.hasilCariObat,
+  (hasil) => {
+    optionRefs.value = []
+    if (Array.isArray(hasil) && hasil.length > 0) {
+      activeOptionIndex.value = 0
+    } else {
+      activeOptionIndex.value = -1
+    }
+    if (dropdownTambahTerbuka.value) {
+      nextTick(perbaruiPosisiDropdown)
+    }
+  },
+)
+
+watch(dropdownTambahTerbuka, (terbuka) => {
+  if (terbuka) {
+    nextTick(perbaruiPosisiDropdown)
+    window.addEventListener('scroll', perbaruiPosisiDropdown, true)
+    window.addEventListener('resize', perbaruiPosisiDropdown)
+    document.addEventListener('pointerdown', onPointerDownGlobal)
+  } else {
+    window.removeEventListener('scroll', perbaruiPosisiDropdown, true)
+    window.removeEventListener('resize', perbaruiPosisiDropdown)
+    document.removeEventListener('pointerdown', onPointerDownGlobal)
+  }
+})
+
+watch(
+  () => props.farmasi.modalDetailPermintaan,
+  (terbuka) => {
+    if (terbuka) {
+      window.addEventListener('keydown', onModalKeydown)
+    } else {
+      if (debounceTimer) clearTimeout(debounceTimer)
+      tutupDropdownTambahObat()
+      qtyInputMap.clear()
+      window.removeEventListener('keydown', onModalKeydown)
+    }
+  },
+)
+
+onBeforeUnmount(() => {
+  if (debounceTimer) clearTimeout(debounceTimer)
+  window.removeEventListener('keydown', onModalKeydown)
+  window.removeEventListener('scroll', perbaruiPosisiDropdown, true)
+  window.removeEventListener('resize', perbaruiPosisiDropdown)
+  document.removeEventListener('pointerdown', onPointerDownGlobal)
+})
 
 const opsiStatus = [
   { value: '', label: 'Semua Status' },
@@ -152,19 +486,16 @@ const opsiPelayanan = [
         </template>
       </Column>
 
-      <Column header="Cara Bayar" style="width: 135px; min-width: 135px">
+      <Column header="Cara Bayar" style="width: 205px; min-width: 205px">
         <template #body="{ data }">
           <strong>{{ data.cara_bayar || '-' }}</strong>
+          <span v-if="sepJikaBpjs(data.cara_bayar, data.no_sep)" class="service-cell-secondary">
+            SEP: <code>{{ sepJikaBpjs(data.cara_bayar, data.no_sep) }}</code>
+          </span>
         </template>
       </Column>
 
-      <Column header="No. SEP" style="width: 165px; min-width: 165px">
-        <template #body="{ data }">
-          <strong style="white-space: nowrap"><code>{{ data.no_sep || '-' }}</code></strong>
-        </template>
-      </Column>
-
-      <Column header="Status" style="width: 140px; min-width: 140px; text-align: center">
+      <Column header="Status" style="width: 165px; min-width: 165px; text-align: center">
         <template #body="{ data }">
           <span
             class="patient-status"
@@ -194,212 +525,551 @@ const opsiPelayanan = [
     </DataTable>
 
     <!-- Modal Telaah & Pelayanan Resep Interaktif -->
-    <div v-if="farmasi.modalDetailPermintaan" class="farmasi-modal-backdrop" @click.self="farmasi.modalDetailPermintaan = false">
-      <div class="farmasi-modal-box farmasi-modal-resep">
+    <div
+      v-if="farmasi.modalDetailPermintaan"
+      class="farmasi-modal-backdrop"
+      @click.self="!farmasi.savingValidasi && (farmasi.modalDetailPermintaan = false)"
+    >
+      <div
+        class="farmasi-modal-box farmasi-modal-resep"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="telaah-resep-title"
+      >
         <header class="farmasi-modal-header">
-          <div>
-            <h3>Telaah & Pelayanan Resep Dokter</h3>
-            <small style="color: var(--muted)">No. Resep: <strong>{{ farmasi.permintaanTerpilih?.no_resep }}</strong></small>
+          <div class="telaah-header-main">
+            <div class="telaah-header-title-row">
+              <h3 id="telaah-resep-title">Telaah & Pelayanan Resep Dokter</h3>
+              <span
+                class="patient-status"
+                :class="{
+                  'status-selesai': farmasi.permintaanTerpilih?.status === 'Sudah Terlayani',
+                  'status-menunggu': farmasi.permintaanTerpilih?.status === 'Belum Terlayani',
+                }"
+              >
+                {{ farmasi.permintaanTerpilih?.status || '-' }}
+              </span>
+            </div>
+            <div class="telaah-header-meta">
+              <span>No. Resep: <code>{{ farmasi.permintaanTerpilih?.no_resep || '-' }}</code></span>
+              <span aria-hidden="true">&bull;</span>
+              <span>Permintaan: <strong>{{ farmasi.permintaanTerpilih?.tgl_permintaan || '-' }}</strong></span>
+            </div>
           </div>
+
           <button
             type="button"
-            class="service-filter-submit"
-            style="height: 32px; width: 32px; padding: 0; background: var(--surface-soft); color: var(--text); border: 1px solid var(--line)"
+            class="telaah-close-btn"
+            aria-label="Tutup modal telaah resep"
+            :disabled="farmasi.savingValidasi"
             @click="farmasi.modalDetailPermintaan = false"
           >
             <X :size="16" />
           </button>
         </header>
 
-        <div class="farmasi-modal-body" style="max-height: 75vh; overflow-y: auto;">
+        <div ref="modalBodyRef" class="farmasi-modal-body telaah-modal-body">
           <!-- Ringkasan Pasien & Resep -->
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; padding: 14px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 10px; font-size: 13px;">
-            <div><span style="color: var(--muted)">Nama Pasien:</span> <strong style="display: block">{{ farmasi.permintaanTerpilih?.nm_pasien }} ({{ farmasi.permintaanTerpilih?.umur }})</strong></div>
-            <div><span style="color: var(--muted)">No. Rekam Medis:</span> <strong style="display: block"><code>{{ farmasi.permintaanTerpilih?.no_rkm_medis }}</code></strong></div>
-            <div><span style="color: var(--muted)">No. Rawat:</span> <strong style="display: block"><code>{{ farmasi.permintaanTerpilih?.no_rawat }}</code></strong></div>
-            <div><span style="color: var(--muted)">Asal Unit:</span> <span style="display: block; font-weight: 500">{{ farmasi.permintaanTerpilih?.unit_asal }} ({{ farmasi.permintaanTerpilih?.jenis_pelayanan }})</span></div>
-            <div><span style="color: var(--muted)">Dokter Peresep:</span> <span style="display: block; font-weight: 500">{{ farmasi.permintaanTerpilih?.dokter_peresep }}</span></div>
-            <div><span style="color: var(--muted)">Cara Bayar / SEP:</span> <span style="display: block; font-weight: 600">{{ farmasi.permintaanTerpilih?.cara_bayar }} / <code>{{ farmasi.permintaanTerpilih?.no_sep }}</code></span></div>
+          <section class="telaah-summary-grid" aria-label="Informasi pasien dan resep">
+            <div class="telaah-summary-item">
+              <span>Nama Pasien</span>
+              <strong>{{ farmasi.permintaanTerpilih?.nm_pasien || '-' }} ({{ farmasi.permintaanTerpilih?.umur || '-' }})</strong>
+            </div>
+            <div class="telaah-summary-item">
+              <span>No. Rekam Medis</span>
+              <strong><code>{{ farmasi.permintaanTerpilih?.no_rkm_medis || '-' }}</code></strong>
+            </div>
+            <div class="telaah-summary-item">
+              <span>No. Rawat</span>
+              <strong><code>{{ farmasi.permintaanTerpilih?.no_rawat || '-' }}</code></strong>
+            </div>
+            <div class="telaah-summary-item">
+              <span>Asal Unit</span>
+              <strong>{{ farmasi.permintaanTerpilih?.unit_asal || '-' }}</strong>
+              <small>{{ farmasi.permintaanTerpilih?.jenis_pelayanan || '-' }}</small>
+            </div>
+            <div class="telaah-summary-item">
+              <span>Dokter Peresep</span>
+              <strong>{{ farmasi.permintaanTerpilih?.dokter_peresep || '-' }}</strong>
+            </div>
+            <div class="telaah-summary-item">
+              <span>Cara Bayar</span>
+              <strong>{{ farmasi.permintaanTerpilih?.cara_bayar || '-' }}</strong>
+              <small v-if="sepJikaBpjs(farmasi.permintaanTerpilih?.cara_bayar, farmasi.permintaanTerpilih?.no_sep)">
+                SEP: <code>{{ sepJikaBpjs(farmasi.permintaanTerpilih?.cara_bayar, farmasi.permintaanTerpilih?.no_sep) }}</code>
+              </small>
+            </div>
+            <div class="telaah-summary-item">
+              <span>Depo Sumber Stok</span>
+              <strong>{{ farmasi.depoStok || (farmasi.loadingDetail ? 'Memuat...' : '-') }}</strong>
+              <small v-if="farmasi.kodeDepoStok">Kode: <code>{{ farmasi.kodeDepoStok }}</code></small>
+            </div>
+          </section>
+
+          <div v-if="perluPeringatanSep" class="telaah-alert telaah-alert-warning" role="status">
+            <AlertTriangle :size="16" />
+            <div>
+              <strong>No. SEP belum tersedia untuk pasien BPJS Kesehatan.</strong>
+              <span>Validasi resep non-IGD memerlukan No. SEP aktif sebelum obat dapat diserahkan.</span>
+            </div>
           </div>
 
-          <!-- Loading state -->
-          <p v-if="farmasi.depoStok" style="font-size: 13px; color: var(--muted)">
-            Depo sumber stok: <strong style="color: var(--text)">{{ farmasi.depoStok }}</strong>
-          </p>
-
-          <div v-if="farmasi.loadingDetail" style="padding: 30px; text-align: center; color: var(--muted)">
-            Memuat rincian resep dan stok obat...
+          <!-- Loading / Error state -->
+          <div v-if="farmasi.loadingDetail" class="telaah-state-box">
+            Memuat rincian resep dan stok depo...
           </div>
 
-          <div v-else>
-            <!-- 1. OBAT NON RACIKAN -->
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-              <h4 style="margin: 0; font-size: 14px; color: var(--text)">Rincian Obat Dokter (Non-Racikan):</h4>
-              <small style="color: var(--muted)">Qty dan Aturan Pakai dapat disesuaikan petugas apotek</small>
+          <div v-else-if="farmasi.detailError" class="telaah-alert telaah-alert-error" role="alert">
+            <AlertTriangle :size="16" />
+            <div>
+              <strong>Rincian resep gagal dimuat.</strong>
+              <span>{{ farmasi.detailError }}</span>
             </div>
+          </div>
 
-            <div class="patient-table-wrap" style="margin-top: 0; margin-bottom: 16px;">
-              <table>
-                <thead>
-                  <tr>
-                    <th style="width: 40px; text-align: center">No</th>
-                    <th>Nama Obat / Alkes</th>
-                    <th>Satuan</th>
-                    <th style="width: 90px; text-align: center">Stok Depo</th>
-                    <th style="width: 100px; text-align: center">Qty Beri</th>
-                    <th>Aturan Pakai (Signa)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-if="farmasi.obatTelaah.length === 0">
-                    <td colspan="6" style="text-align: center; color: var(--muted); padding: 12px;">Tidak ada obat non-racikan.</td>
-                  </tr>
-                  <tr v-for="(item, idx) in farmasi.obatTelaah" :key="item.kode_brng">
-                    <td style="text-align: center"><strong>{{ Number(idx) + 1 }}</strong></td>
-                    <td>
-                      <strong>{{ item.nama_brng }}</strong>
-                      <div style="font-size: 11px; color: var(--muted)">Kode: {{ item.kode_brng }}</div>
-                    </td>
-                    <td>{{ item.satuan }}</td>
-                    <td style="text-align: center">
-                      <span :style="{ color: Number(item.stok) <= 0 ? 'var(--danger, #f43f5e)' : 'inherit', fontWeight: 'bold' }">
-                        {{ formatStokDepo(item.stok) }}
-                      </span>
-                    </td>
-                    <td style="text-align: center">
-                      <input
-                        v-if="farmasi.permintaanTerpilih?.status === 'Belum Terlayani'"
-                        v-model.number="item.jml"
-                        type="number"
-                        min="1"
-                        style="width: 70px; text-align: center; padding: 4px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text);"
-                      />
-                      <strong v-else>{{ item.jml }}</strong>
-                    </td>
-                    <td>
-                      <input
-                        v-if="farmasi.permintaanTerpilih?.status === 'Belum Terlayani'"
-                        v-model="item.aturan_pakai"
-                        type="text"
-                        style="width: 100%; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 12px;"
-                        placeholder="Contoh: 3 x 1 tablet sesudah makan"
-                      />
-                      <code v-else style="font-size: 12px">{{ item.aturan_pakai }}</code>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <!-- 2. OBAT RACIKAN -->
-            <div v-if="farmasi.racikanTelaah.length > 0" style="margin-bottom: 16px;">
-              <h4 style="margin: 0 0 8px; font-size: 14px; color: var(--text)">Resep Racikan:</h4>
-              <div v-for="rc in farmasi.racikanTelaah" :key="rc.no_racik" style="padding: 12px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; background: var(--surface-soft);">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                  <div>
-                    <strong style="color: var(--primary)">{{ rc.nama_racik }}</strong>
-                    <span style="margin-left: 8px; font-size: 12px; color: var(--muted)">({{ rc.nm_metode }} - {{ rc.jml_dr }} bungkus/kapsul)</span>
-                  </div>
-                  <code style="font-size: 12px">{{ rc.aturan_pakai }}</code>
+          <div v-else class="telaah-sections">
+            <!-- SAAT SUDAH TERLAYANI: Tampilkan Realisasi Obat Diberikan Apotek terlebih dahulu -->
+            <section v-if="tampilkanRealisasiTerpisah" class="telaah-section-card">
+              <header class="telaah-section-header">
+                <div>
+                  <h4>Realisasi Obat Diberikan Apotek</h4>
+                  <p>Daftar obat yang tercatat diberikan ke pasien, memotong stok depo, dan masuk ke billing.</p>
                 </div>
+                <span class="telaah-count-pill">{{ farmasi.realisasiObatTelaah.length }} item</span>
+              </header>
 
-                <table style="width: 100%; font-size: 12px;">
+              <div class="patient-table-wrap telaah-table-wrap">
+                <table>
                   <thead>
-                    <tr style="border-bottom: 1px solid var(--line); color: var(--muted)">
-                      <th style="text-align: left; padding: 4px;">Bahan Obat</th>
-                      <th style="width: 80px; text-align: center; padding: 4px;">Kandungan</th>
-                      <th style="width: 80px; text-align: center; padding: 4px;">Jumlah</th>
-                      <th style="width: 80px; text-align: center; padding: 4px;">Stok Depo</th>
+                    <tr>
+                      <th class="col-center" style="width: 46px">No</th>
+                      <th>Nama Obat / Alkes</th>
+                      <th class="col-center" style="width: 112px">Fornas</th>
+                      <th style="width: 96px">Satuan</th>
+                      <th class="col-center" style="width: 110px">Qty Diberikan</th>
+                      <th style="min-width: 220px">Aturan Pakai (Signa)</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr v-for="det in rc.detail" :key="det.kode_brng">
-                      <td style="padding: 4px;">{{ det.nama_brng }} ({{ det.satuan }})</td>
-                      <td style="text-align: center; padding: 4px;">{{ det.kandungan || '-' }}</td>
-                      <td style="text-align: center; padding: 4px;"><strong>{{ det.jml }}</strong></td>
-                      <td style="text-align: center; padding: 4px;">{{ formatStokDepo(det.stok) }}</td>
+                    <tr v-for="(item, idx) in farmasi.realisasiObatTelaah" :key="`real-${item.kode_brng}`">
+                      <td class="col-center"><strong>{{ Number(idx) + 1 }}</strong></td>
+                      <td>
+                        <strong class="telaah-item-name">{{ item.nama_brng }}</strong>
+                        <span class="telaah-item-code">Kode: <code>{{ item.kode_brng }}</code></span>
+                      </td>
+                      <td class="col-center">
+                        <span
+                          v-if="item.kategori_fornas"
+                          class="telaah-fornas-badge"
+                          :class="isNonFornas(item.kategori_fornas) ? 'is-non-fornas' : 'is-fornas'"
+                        >
+                          {{ formatLabelFornas(item.kategori_fornas) }}
+                        </span>
+                        <span v-else class="telaah-fornas-empty">-</span>
+                      </td>
+                      <td>{{ item.satuan || '-' }}</td>
+                      <td class="col-center"><strong>{{ item.jml }}</strong></td>
+                      <td><code class="telaah-signa-readonly">{{ item.aturan_pakai || '-' }}</code></td>
                     </tr>
                   </tbody>
                 </table>
               </div>
-            </div>
+            </section>
 
-            <!-- 3. CARI & TAMBAH OBAT PENGGANTI (SUBSTITUSI) -->
-            <div v-if="farmasi.permintaanTerpilih?.status === 'Belum Terlayani'" style="margin-top: 16px; padding: 14px; border: 1px dashed var(--line); border-radius: 10px; background: rgba(0, 0, 0, 0.1);">
-              <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--text)">
-                + Cari & Tambah Obat Pengganti (Substitusi Obat Kosong / Alkes Tambahan):
-              </label>
-              <div style="display: flex; gap: 8px;">
-                <input
-                  v-model="farmasi.keywordCariObat"
-                  type="text"
-                  placeholder="Ketik minimal 2 karakter nama obat / kode barang..."
-                  style="flex: 1; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 13px;"
-                  @keyup.enter="farmasi.cariObatPengganti"
-                />
-                <button
-                  type="button"
-                  class="service-filter-submit"
-                  style="height: 38px; padding: 0 16px;"
-                  :disabled="farmasi.mencariObat"
-                  @click="farmasi.cariObatPengganti"
-                >
-                  <Search :size="15" />
-                  {{ farmasi.mencariObat ? 'Mencari...' : 'Cari Obat' }}
-                </button>
-              </div>
-
-              <!-- Hasil Pencarian Dropdown/List -->
-              <div v-if="farmasi.hasilCariObat.length > 0" style="margin-top: 10px; max-height: 180px; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;">
-                <div
-                  v-for="item in farmasi.hasilCariObat"
-                  :key="item.kode_brng"
-                  style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12px;"
-                >
-                  <div>
-                    <strong>{{ item.nama_brng }}</strong>
-                    <span style="margin-left: 8px; color: var(--muted)">Stok: <strong :style="{ color: item.stok <= 0 ? 'red' : 'green' }">{{ item.stok }}</strong> {{ item.satuan }}</span>
-                  </div>
-                  <button
-                    type="button"
-                    class="service-filter-submit"
-                    style="height: 26px; padding: 0 10px; font-size: 11px;"
-                    @click="farmasi.pilihObatPengganti(item)"
-                  >
-                    <Plus :size="12" />
-                    Pilih
-                  </button>
+            <!-- 1. OBAT NON RACIKAN (Resep Dokter / Editor Telaah) -->
+            <section class="telaah-section-card">
+              <header class="telaah-section-header">
+                <div>
+                  <h4>{{ tampilkanRealisasiTerpisah ? 'Resep Awal Dokter — Non-Racikan (Arsip)' : 'Obat Non-Racikan' }}</h4>
+                  <p v-if="bisaDiedit">
+                    Stok depo: <strong>{{ farmasi.depoStok || 'default' }}</strong>. Ketik obat di baris <code>+</code> paling bawah (pilih pakai &uarr;/&darr; lalu Enter).
+                  </p>
+                  <p v-else-if="tampilkanRealisasiTerpisah">
+                    Permintaan asli dari dokter (tidak diubah/ditimpa oleh apotek).
+                  </p>
+                  <p v-else>
+                    Rincian obat non-racikan yang sudah terlayani.
+                  </p>
                 </div>
+                <span class="telaah-count-pill">{{ farmasi.obatTelaah.length }} item</span>
+              </header>
+
+              <div class="patient-table-wrap telaah-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th class="col-center" style="width: 46px">No</th>
+                      <th>Nama Obat / Alkes</th>
+                      <th class="col-center" style="width: 112px">Fornas</th>
+                      <th style="width: 96px">Satuan</th>
+                      <th v-if="bisaDiedit" class="col-center" style="width: 112px">Stok Depo</th>
+                      <th class="col-center" style="width: 110px">{{ bisaDiedit ? 'Qty Beri' : 'Qty Resep' }}</th>
+                      <th style="min-width: 210px">Aturan Pakai (Signa)</th>
+                      <th v-if="bisaDiedit" class="col-center" style="width: 126px">Aksi</th>
+                      <th v-else-if="tampilkanRealisasiTerpisah" class="col-center" style="width: 145px">Keterangan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-if="farmasi.obatTelaah.length === 0">
+                      <td :colspan="bisaDiedit ? 8 : tampilkanRealisasiTerpisah ? 7 : 6" class="telaah-empty-cell">
+                        Tidak ada obat non-racikan pada resep awal dokter.
+                      </td>
+                    </tr>
+                    <tr
+                      v-for="(item, idx) in farmasi.obatTelaah"
+                      :key="item.kode_brng"
+                      :class="{ 'telaah-row-skipped': bisaDiedit && Number(item.jml) === 0 }"
+                    >
+                      <td class="col-center"><strong>{{ Number(idx) + 1 }}</strong></td>
+                      <td>
+                        <strong class="telaah-item-name">{{ item.nama_brng }}</strong>
+                        <span class="telaah-item-code">Kode: <code>{{ item.kode_brng }}</code></span>
+                        <span v-if="item.asal_resep === false" class="telaah-origin-pill is-added">
+                          Substitusi / Tambahan Apotek
+                        </span>
+                        <span v-else-if="bisaDiedit && Number(item.jml) === 0" class="telaah-origin-pill is-skipped">
+                          Tidak dilayani (arsip dokter tetap tersimpan)
+                        </span>
+                      </td>
+                      <td class="col-center">
+                        <span
+                          v-if="item.kategori_fornas"
+                          class="telaah-fornas-badge"
+                          :class="isNonFornas(item.kategori_fornas) ? 'is-non-fornas' : 'is-fornas'"
+                        >
+                          {{ formatLabelFornas(item.kategori_fornas) }}
+                        </span>
+                        <span v-else class="telaah-fornas-empty">-</span>
+                      </td>
+                      <td>{{ item.satuan || '-' }}</td>
+                      <td v-if="bisaDiedit" class="col-center">
+                        <span
+                          class="telaah-stock-badge"
+                          :class="{
+                            'is-empty': Number(item.stok) <= 0,
+                            'is-short': Number(item.stok) > 0 && Number(item.jml) > Number(item.stok),
+                          }"
+                        >
+                          {{ formatStokDepo(item.stok) }}
+                        </span>
+                        <small
+                          v-if="Number(item.stok) <= 0 && Number(item.jml) > 0"
+                          class="telaah-stock-note is-empty"
+                        >
+                          Stok habis
+                        </small>
+                        <small
+                          v-else-if="Number(item.jml) > Number(item.stok)"
+                          class="telaah-stock-note is-short"
+                        >
+                          Kurang stok
+                        </small>
+                      </td>
+                      <td class="col-center">
+                        <input
+                          v-if="bisaDiedit"
+                          :ref="(el) => setQtyInputRef(item.kode_brng, el)"
+                          v-model.number="item.jml"
+                          type="number"
+                          :min="item.asal_resep === false ? 1 : 0"
+                          step="any"
+                          class="form-input-element telaah-qty-input"
+                          :aria-label="`Qty beri ${item.nama_brng}`"
+                        />
+                        <strong v-else>{{ item.jml }}</strong>
+                      </td>
+                      <td>
+                        <input
+                          v-if="bisaDiedit"
+                          v-model="item.aturan_pakai"
+                          type="text"
+                          class="form-input-element telaah-signa-input"
+                          :disabled="Number(item.jml) === 0"
+                          placeholder="Contoh: 3 x 1 tablet sesudah makan"
+                          :aria-label="`Aturan pakai ${item.nama_brng}`"
+                        />
+                        <code v-else class="telaah-signa-readonly">{{ item.aturan_pakai || '-' }}</code>
+                      </td>
+                      <td v-if="bisaDiedit" class="col-center">
+                        <button
+                          v-if="item.asal_resep === false"
+                          type="button"
+                          class="telaah-delete-btn"
+                          :title="`Hapus tambahan ${item.nama_brng}`"
+                          :aria-label="`Hapus obat tambahan ${item.nama_brng}`"
+                          @click="farmasi.hapusObatTelaah(Number(idx))"
+                        >
+                          <Trash2 :size="14" />
+                          <span>Hapus</span>
+                        </button>
+                        <button
+                          v-else-if="Number(item.jml) > 0"
+                          type="button"
+                          class="telaah-skip-btn"
+                          title="Tandai obat ini tidak dilayani (Qty menjadi 0)"
+                          :aria-label="`Tandai ${item.nama_brng} tidak dilayani`"
+                          @click="farmasi.toggleTidakDilayani(Number(idx))"
+                        >
+                          <Ban :size="13" />
+                          <span>Tidak dilayani</span>
+                        </button>
+                        <button
+                          v-else
+                          type="button"
+                          class="telaah-restore-btn"
+                          title="Aktifkan kembali pelayanan obat ini"
+                          :aria-label="`Layani kembali ${item.nama_brng}`"
+                          @click="farmasi.toggleTidakDilayani(Number(idx))"
+                        >
+                          <RotateCcw :size="13" />
+                          <span>Layani lagi</span>
+                        </button>
+                      </td>
+                      <td v-else-if="tampilkanRealisasiTerpisah" class="col-center">
+                        <span
+                          class="telaah-origin-pill"
+                          :class="kodeRealisasiSet.has(item.kode_brng) ? 'is-served' : 'is-skipped'"
+                        >
+                          {{ kodeRealisasiSet.has(item.kode_brng) ? 'Dilayani' : 'Tidak dilayani / diganti' }}
+                        </span>
+                      </td>
+                    </tr>
+                    <!-- Baris Kosong Otomatis untuk Tambah / Pengganti Obat -->
+                    <tr v-if="bisaDiedit" class="telaah-add-row">
+                      <td class="col-center" title="Baris tambah obat otomatis">
+                        <span class="telaah-add-plus"><Plus :size="14" /></span>
+                      </td>
+                      <td colspan="7" class="telaah-add-cell">
+                        <div class="telaah-inline-search">
+                          <Search :size="14" class="telaah-inline-search-icon" />
+                          <input
+                            ref="inputTambahObatRef"
+                            v-model="farmasi.keywordCariObat"
+                            type="text"
+                            class="form-input-element telaah-inline-search-input"
+                            placeholder="Ketik nama / kode obat untuk tambah atau pengganti (↑↓ lalu Enter)..."
+                            aria-label="Tambah obat pengganti atau tambahan"
+                            autocomplete="off"
+                            role="combobox"
+                            :aria-expanded="dropdownTambahTerbuka"
+                            aria-controls="telaah-obat-autocomplete-list"
+                            :aria-activedescendant="activeDescendantId"
+                            @input="onInputTambahObat"
+                            @keydown="onKeydownTambahObat"
+                            @focus="onFocusTambahObat"
+                          />
+                          <span v-if="farmasi.mencariObat" class="telaah-inline-search-status">Mencari...</span>
+                          <button
+                            v-else-if="farmasi.keywordCariObat"
+                            type="button"
+                            class="telaah-inline-clear-btn"
+                            tabindex="-1"
+                            aria-label="Bersihkan pencarian obat"
+                            @mousedown.prevent="bersihkanInputTambahObat"
+                          >
+                            <X :size="13" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
-            </div>
+            </section>
+
+            <!-- 2. OBAT RACIKAN -->
+            <section v-if="farmasi.racikanTelaah.length > 0" class="telaah-section-card">
+              <header class="telaah-section-header">
+                <div>
+                  <h4>{{ tampilkanRealisasiTerpisah ? 'Resep Awal Dokter — Racikan (Arsip)' : 'Resep Racikan' }}</h4>
+                  <p>Periksa komposisi bahan, stok depo masing-masing bahan, dan aturan pakai racikan.</p>
+                </div>
+                <span class="telaah-count-pill">{{ farmasi.racikanTelaah.length }} racikan</span>
+              </header>
+
+              <div class="telaah-racikan-list">
+                <article v-for="rc in farmasi.racikanTelaah" :key="rc.no_racik" class="telaah-racikan-card">
+                  <div class="telaah-racikan-head">
+                    <div>
+                      <strong class="telaah-racikan-title">{{ rc.nama_racik }}</strong>
+                      <span class="telaah-racikan-meta">
+                        {{ rc.nm_metode || 'Racikan' }} &bull; {{ rc.jml_dr }} bungkus/kapsul
+                      </span>
+                    </div>
+                    <div class="telaah-racikan-signa">
+                      <span class="telaah-racikan-signa-label">Aturan Pakai:</span>
+                      <input
+                        v-if="bisaDiedit"
+                        v-model="rc.aturan_pakai"
+                        type="text"
+                        class="form-input-element telaah-signa-input"
+                        placeholder="Contoh: 3 x 1 bungkus sesudah makan"
+                        :aria-label="`Aturan pakai ${rc.nama_racik}`"
+                      />
+                      <code v-else class="telaah-signa-readonly">{{ rc.aturan_pakai || '-' }}</code>
+                    </div>
+                  </div>
+
+                  <p v-if="rc.keterangan" class="telaah-racikan-note">
+                    Catatan: {{ rc.keterangan }}
+                  </p>
+
+                  <div class="patient-table-wrap telaah-table-wrap telaah-racikan-table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Bahan Obat</th>
+                          <th class="col-center" style="width: 112px">Fornas</th>
+                          <th class="col-center" style="width: 110px">Kandungan</th>
+                          <th class="col-center" style="width: 110px">Jumlah</th>
+                          <th class="col-center" style="width: 110px">Stok Depo</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="det in rc.detail" :key="det.kode_brng">
+                          <td>
+                            <strong class="telaah-item-name">{{ det.nama_brng }}</strong>
+                            <span class="telaah-item-code">{{ det.satuan || '-' }}</span>
+                          </td>
+                          <td class="col-center">
+                            <span
+                              v-if="det.kategori_fornas"
+                              class="telaah-fornas-badge"
+                              :class="isNonFornas(det.kategori_fornas) ? 'is-non-fornas' : 'is-fornas'"
+                            >
+                              {{ formatLabelFornas(det.kategori_fornas) }}
+                            </span>
+                            <span v-else class="telaah-fornas-empty">-</span>
+                          </td>
+                          <td class="col-center">{{ det.kandungan || '-' }}</td>
+                          <td class="col-center">
+                            <input
+                              v-if="bisaDiedit"
+                              v-model.number="det.jml"
+                              type="number"
+                              min="0"
+                              step="any"
+                              class="form-input-element telaah-qty-input"
+                              :aria-label="`Jumlah bahan ${det.nama_brng}`"
+                            />
+                            <strong v-else>{{ det.jml }}</strong>
+                          </td>
+                          <td class="col-center">
+                            <span
+                              class="telaah-stock-badge"
+                              :class="{
+                                'is-empty': Number(det.stok) <= 0,
+                                'is-short': Number(det.stok) > 0 && bisaDiedit && Number(det.jml) > Number(det.stok),
+                              }"
+                            >
+                              {{ formatStokDepo(det.stok) }}
+                            </span>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </article>
+              </div>
+            </section>
           </div>
         </div>
 
-        <footer class="farmasi-modal-footer">
-          <button
-            type="button"
-            class="service-filter-submit"
-            style="background: transparent; color: var(--text); border: 1px solid var(--line)"
-            @click="farmasi.modalDetailPermintaan = false"
-          >
-            Tutup
-          </button>
-          
-          <button
-            v-if="farmasi.permintaanTerpilih?.status === 'Belum Terlayani'"
-            type="button"
-            class="service-filter-submit"
-            :disabled="farmasi.savingValidasi || farmasi.loadingDetail"
-            @click="farmasi.prosesValidasiResep"
-          >
-            <CheckCircle2 :size="15" />
-            {{ farmasi.savingValidasi ? 'Menyimpan & Memvalidasi...' : 'Simpan & Validasi Resep' }}
-          </button>
+        <footer class="farmasi-modal-footer telaah-modal-footer">
+          <div class="telaah-footer-info">
+            <span v-if="bisaDiedit">
+              Item aktif dilayani: <strong>{{ totalItemAktif }}</strong>
+            </span>
+            <span v-else>
+              Resep tervalidasi pada <strong>{{ farmasi.permintaanTerpilih?.tgl_perawatan }} {{ farmasi.permintaanTerpilih?.jam }}</strong>
+            </span>
+          </div>
 
-          <span v-else style="font-size: 12px; color: var(--muted); align-self: center;">
-            Resep tervalidasi pada {{ farmasi.permintaanTerpilih?.tgl_perawatan }} {{ farmasi.permintaanTerpilih?.jam }}
-          </span>
+          <div class="telaah-footer-actions">
+            <button
+              type="button"
+              class="telaah-btn-secondary"
+              :disabled="farmasi.savingValidasi"
+              @click="farmasi.modalDetailPermintaan = false"
+            >
+              Tutup
+            </button>
+
+            <button
+              v-if="bisaDiedit"
+              type="button"
+              class="service-filter-submit"
+              :disabled="farmasi.savingValidasi || farmasi.loadingDetail || Boolean(farmasi.detailError)"
+              @click="farmasi.prosesValidasiResep"
+            >
+              <CheckCircle2 :size="15" />
+              {{ farmasi.savingValidasi ? 'Menyimpan & Memvalidasi...' : 'Simpan & Validasi Resep' }}
+            </button>
+          </div>
         </footer>
+      </div>
+
+      <!-- Dropdown Autocomplete Baris Tambah Obat -->
+      <div
+        v-if="dropdownTambahTerbuka"
+        id="telaah-obat-autocomplete-list"
+        ref="dropdownRef"
+        class="telaah-autocomplete-dropdown"
+        :style="dropdownStyle"
+        role="listbox"
+        aria-label="Pilihan obat pengganti atau tambahan"
+      >
+        <div v-if="farmasi.mencariObat && farmasi.hasilCariObat.length === 0" class="telaah-autocomplete-state">
+          Mencari obat pada depo {{ farmasi.depoStok || 'default' }}...
+        </div>
+
+        <template v-else-if="farmasi.hasilCariObat.length > 0">
+          <div class="telaah-autocomplete-list">
+            <button
+              v-for="(item, idx) in farmasi.hasilCariObat"
+              :id="`telaah-obat-opt-${idx}`"
+              :key="item.kode_brng"
+              :ref="(el) => setOptionRef(el, Number(idx))"
+              type="button"
+              role="option"
+              :aria-selected="Number(idx) === activeOptionIndex"
+              class="telaah-autocomplete-item"
+              :class="{ 'is-active': Number(idx) === activeOptionIndex }"
+              @mousemove="activeOptionIndex = Number(idx)"
+              @mousedown.prevent="pilihObatDariDropdown(item)"
+            >
+              <div class="telaah-autocomplete-main">
+                <strong>{{ item.nama_brng }}</strong>
+                <span class="telaah-autocomplete-code">Kode: <code>{{ item.kode_brng }}</code></span>
+              </div>
+              <div class="telaah-autocomplete-aside">
+                <span
+                  v-if="item.kategori_fornas"
+                  class="telaah-fornas-badge"
+                  :class="isNonFornas(item.kategori_fornas) ? 'is-non-fornas' : 'is-fornas'"
+                >
+                  {{ formatLabelFornas(item.kategori_fornas) }}
+                </span>
+                <span class="telaah-autocomplete-stok">
+                  Stok:
+                  <strong :class="Number(item.stok) <= 0 ? 'telaah-stok-habis' : 'telaah-stok-tersedia'">
+                    {{ formatStokDepo(item.stok) }}
+                  </strong>
+                  {{ item.satuan }}
+                </span>
+              </div>
+            </button>
+          </div>
+          <div class="telaah-autocomplete-hint">
+            <span>&uarr;&darr; pilih obat</span>
+            <span>Enter tambah</span>
+            <span>Esc tutup daftar</span>
+          </div>
+        </template>
+
+        <div v-else class="telaah-autocomplete-state">
+          Tidak ada obat yang cocok dengan kata kunci tersebut.
+        </div>
       </div>
     </div>
   </div>

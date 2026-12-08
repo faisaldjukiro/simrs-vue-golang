@@ -63,6 +63,8 @@ export interface ObatItemDto {
   stok: number
   kapasitas: number
   racikan?: boolean
+  asal_resep?: boolean
+  kategori_fornas?: string
 }
 
 export interface RacikanBahanDto {
@@ -77,6 +79,7 @@ export interface RacikanBahanDto {
   h_beli: number
   stok: number
   kapasitas: number
+  kategori_fornas?: string
 }
 
 export interface RacikanItemDto {
@@ -96,6 +99,7 @@ export interface DetailPermintaanResepDto {
   header: ItemPermintaanResepDto
   obat: ObatItemDto[]
   racikan: RacikanItemDto[]
+  realisasi_obat?: ObatItemDto[]
 }
 
 export interface ValidasiResepPayload {
@@ -129,9 +133,25 @@ export function fetchDetailPermintaanResep(noResep: string, token?: string) {
   })
 }
 
-export function cariObatFarmasi(q: string, kdBangsal = '', token?: string) {
+export interface CariObatFarmasiOpsi {
+  kdBangsal?: string
+  posisi?: string
+  kdPoli?: string
+}
+
+export function cariObatFarmasi(
+  q: string,
+  kdBangsalOrOpsi: string | CariObatFarmasiOpsi = '',
+  token?: string,
+) {
   const query = new URLSearchParams({ q })
-  if (kdBangsal) query.set('kd_bangsal', kdBangsal)
+  if (typeof kdBangsalOrOpsi === 'string') {
+    if (kdBangsalOrOpsi) query.set('kd_bangsal', kdBangsalOrOpsi)
+  } else if (kdBangsalOrOpsi) {
+    if (kdBangsalOrOpsi.kdBangsal) query.set('kd_bangsal', kdBangsalOrOpsi.kdBangsal)
+    if (kdBangsalOrOpsi.posisi) query.set('posisi', kdBangsalOrOpsi.posisi)
+    if (kdBangsalOrOpsi.kdPoli) query.set('kd_poli', kdBangsalOrOpsi.kdPoli)
+  }
   return request<ObatItemDto[]>(`/api/farmasi/permintaan-resep/cari-obat?${query.toString()}`, {
     headers: authHeaders(token),
   })

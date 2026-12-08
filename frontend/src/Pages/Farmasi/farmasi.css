@@ -89,6 +89,11 @@
   white-space: nowrap;
 }
 
+.farmasi-module .service-cell-secondary code,
+.permintaan-resep-tab .service-cell-secondary code {
+  font-size: 12px;
+}
+
 /* Navigasi Sub-Tab ala Segmented Control SIRAPI */
 .farmasi-nav-bar {
   display: flex;
@@ -195,29 +200,149 @@
 }
 
 /* Status Badges */
-.patient-status.status-menunggu {
-  background: rgba(245, 158, 11, 0.12);
-  color: #d97706;
-  border: 1px solid rgba(245, 158, 11, 0.3);
+.farmasi-module .patient-status,
+.farmasi-module .patient-list-table .patient-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.25;
+  white-space: nowrap;
 }
 
-.patient-status.status-proses {
-  background: rgba(14, 165, 233, 0.12);
-  color: #0284c7;
-  border: 1px solid rgba(14, 165, 233, 0.3);
+.farmasi-module .patient-status.status-menunggu::before,
+.farmasi-module .patient-status.status-selesai::before,
+.farmasi-module .patient-status.status-lunas::before,
+.farmasi-module .patient-status.status-proses::before,
+.farmasi-module .patient-status.status-piutang::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
 }
 
-.patient-status.status-selesai,
-.patient-status.status-lunas {
-  background: rgba(16, 185, 129, 0.12);
-  color: #059669;
-  border: 1px solid rgba(16, 185, 129, 0.3);
+/* Belum Terlayani / Belum Diserahkan dibuat solid dan kontras agar langsung menonjol */
+.farmasi-module .patient-status.status-menunggu,
+.farmasi-module .patient-list-table .patient-status.status-menunggu,
+.theme-light .farmasi-module .patient-list-table .patient-status.status-menunggu {
+  background: #c2410c;
+  color: #ffffff;
+  border: 1px solid #9a3412;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(194, 65, 12, 0.25);
 }
 
-.patient-status.status-piutang {
-  background: rgba(239, 68, 68, 0.12);
-  color: #dc2626;
-  border: 1px solid rgba(239, 68, 68, 0.3);
+.farmasi-module .patient-status.status-menunggu::before {
+  background: #fde68a;
+}
+
+.theme-dark .farmasi-module .patient-status.status-menunggu,
+.theme-dark .farmasi-module .patient-list-table .patient-status.status-menunggu,
+.sirapi-dark .farmasi-module .patient-status.status-menunggu,
+.sirapi-dark .farmasi-module .patient-list-table .patient-status.status-menunggu {
+  background: #b45309;
+  color: #fff7ed;
+  border: 1px solid #fb923c;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.26);
+}
+
+.theme-dark .farmasi-module .patient-status.status-menunggu::before,
+.sirapi-dark .farmasi-module .patient-status.status-menunggu::before {
+  background: #fef3c7;
+}
+
+.farmasi-module .patient-status.status-proses,
+.farmasi-module .patient-list-table .patient-status.status-proses,
+.theme-light .farmasi-module .patient-list-table .patient-status.status-proses {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #7dd3fc;
+}
+
+.farmasi-module .patient-status.status-proses::before {
+  background: #0284c7;
+}
+
+.theme-dark .farmasi-module .patient-status.status-proses,
+.theme-dark .farmasi-module .patient-list-table .patient-status.status-proses,
+.sirapi-dark .farmasi-module .patient-status.status-proses,
+.sirapi-dark .farmasi-module .patient-list-table .patient-status.status-proses {
+  background: rgba(14, 165, 233, 0.18);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.theme-dark .farmasi-module .patient-status.status-proses::before,
+.sirapi-dark .farmasi-module .patient-status.status-proses::before {
+  background: #38bdf8;
+}
+
+/* Sudah Terlayani / Sudah Diserahkan / Lunas jelas hijau tetapi lebih tenang dibanding Belum Terlayani */
+.farmasi-module .patient-status.status-selesai,
+.farmasi-module .patient-status.status-lunas,
+.farmasi-module .patient-list-table .patient-status.status-selesai,
+.farmasi-module .patient-list-table .patient-status.status-lunas,
+.theme-light .farmasi-module .patient-list-table .patient-status.status-selesai,
+.theme-light .farmasi-module .patient-list-table .patient-status.status-lunas {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #6ee7b7;
+}
+
+.farmasi-module .patient-status.status-selesai::before,
+.farmasi-module .patient-status.status-lunas::before {
+  background: #10b981;
+}
+
+.theme-dark .farmasi-module .patient-status.status-selesai,
+.theme-dark .farmasi-module .patient-status.status-lunas,
+.theme-dark .farmasi-module .patient-list-table .patient-status.status-selesai,
+.theme-dark .farmasi-module .patient-list-table .patient-status.status-lunas,
+.sirapi-dark .farmasi-module .patient-status.status-selesai,
+.sirapi-dark .farmasi-module .patient-status.status-lunas,
+.sirapi-dark .farmasi-module .patient-list-table .patient-status.status-selesai,
+.sirapi-dark .farmasi-module .patient-list-table .patient-status.status-lunas {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.38);
+}
+
+.theme-dark .farmasi-module .patient-status.status-selesai::before,
+.theme-dark .farmasi-module .patient-status.status-lunas::before,
+.sirapi-dark .farmasi-module .patient-status.status-selesai::before,
+.sirapi-dark .farmasi-module .patient-status.status-lunas::before {
+  background: #34d399;
+}
+
+.farmasi-module .patient-status.status-piutang,
+.farmasi-module .patient-list-table .patient-status.status-piutang,
+.theme-light .farmasi-module .patient-list-table .patient-status.status-piutang {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+.farmasi-module .patient-status.status-piutang::before {
+  background: #ef4444;
+}
+
+.theme-dark .farmasi-module .patient-status.status-piutang,
+.theme-dark .farmasi-module .patient-list-table .patient-status.status-piutang,
+.sirapi-dark .farmasi-module .patient-status.status-piutang,
+.sirapi-dark .farmasi-module .patient-list-table .patient-status.status-piutang {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.38);
+}
+
+.theme-dark .farmasi-module .patient-status.status-piutang::before,
+.sirapi-dark .farmasi-module .patient-status.status-piutang::before {
+  background: #f87171;
 }
 
 /* Modul Layout POS Penjualan */
@@ -331,7 +456,7 @@
   width: 100%;
   max-width: 700px;
   max-height: 90vh;
-  overflow-y: auto;
+  overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -342,14 +467,17 @@
 
 .farmasi-modal-header {
   display: flex;
-  align-items: center;
+  flex-shrink: 0;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 16px;
   padding: 16px 22px;
   border-bottom: 1px solid var(--line);
+  background: var(--surface);
 }
 
 .farmasi-modal-resep {
-  max-width: 1200px;
+  max-width: 1120px;
   min-width: 0;
 }
 
@@ -373,15 +501,888 @@
 }
 
 .farmasi-modal-body {
-  padding: 22px;
+  flex: 1;
+  min-height: 0;
+  padding: 20px 22px;
   overflow-y: auto;
 }
 
 .farmasi-modal-footer {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
   padding: 14px 22px;
   border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* Modal Telaah & Pelayanan Resep */
+.telaah-header-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.telaah-header-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.telaah-header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.telaah-header-meta code {
+  font-size: 12px;
+  font-weight: 650;
+  color: #0d9488;
+}
+
+.theme-dark .telaah-header-meta code,
+.sirapi-dark .telaah-header-meta code {
+  color: #5eead4;
+}
+
+.telaah-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.telaah-close-btn:hover:not(:disabled) {
+  border-color: #0d9488;
+  color: #0d9488;
+}
+
+.telaah-close-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.telaah-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.telaah-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 10px 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+.telaah-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.telaah-summary-item > span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.telaah-summary-item > strong {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.telaah-summary-item > small {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.telaah-summary-item code {
+  font-size: 12px;
+  color: #0f766e;
+}
+
+.theme-dark .telaah-summary-item code,
+.sirapi-dark .telaah-summary-item code {
+  color: #5eead4;
+}
+
+.telaah-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.telaah-alert svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.telaah-alert strong,
+.telaah-alert span {
+  display: block;
+}
+
+.telaah-alert-warning {
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: rgba(245, 158, 11, 0.12);
+  color: #92400e;
+}
+
+.theme-dark .telaah-alert-warning,
+.sirapi-dark .telaah-alert-warning {
+  border-color: rgba(251, 146, 60, 0.38);
+  background: rgba(217, 119, 6, 0.16);
+  color: #fed7aa;
+}
+
+.telaah-alert-error {
+  border: 1px solid rgba(220, 38, 38, 0.32);
+  background: rgba(239, 68, 68, 0.1);
+  color: #b91c1c;
+}
+
+.theme-dark .telaah-alert-error,
+.sirapi-dark .telaah-alert-error {
+  border-color: rgba(248, 113, 113, 0.38);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fecaca;
+}
+
+.telaah-state-box {
+  padding: 28px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.telaah-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.telaah-section-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.telaah-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-soft);
+}
+
+.telaah-section-header h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.telaah-section-header p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.telaah-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(13, 148, 136, 0.25);
+  background: rgba(13, 148, 136, 0.1);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.theme-dark .telaah-count-pill,
+.sirapi-dark .telaah-count-pill {
+  border-color: rgba(45, 212, 191, 0.3);
+  background: rgba(20, 184, 166, 0.16);
+  color: #5eead4;
+}
+
+.farmasi-modal-resep .telaah-table-wrap {
+  margin-top: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.farmasi-modal-resep .telaah-table-wrap table {
+  min-width: 820px;
+}
+
+.farmasi-modal-resep .telaah-table-wrap th {
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: normal;
+  text-transform: none;
+  padding: 10px 12px;
+}
+
+.farmasi-modal-resep .telaah-table-wrap td {
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.farmasi-modal-resep .telaah-table-wrap .col-center {
+  text-align: center;
+}
+
+.farmasi-modal-resep .telaah-table-wrap td.telaah-empty-cell,
+.telaah-empty-cell {
+  text-align: center;
+  color: var(--muted);
+  padding: 18px 12px;
+}
+
+.farmasi-modal-resep .telaah-table-wrap td .telaah-item-name {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.farmasi-modal-resep .telaah-table-wrap td .telaah-item-code {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.farmasi-modal-resep .telaah-table-wrap td .telaah-stock-badge {
+  display: inline-block;
+  margin-top: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.farmasi-modal-resep .telaah-table-wrap td .telaah-stock-badge.is-empty {
+  color: #b91c1c;
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
+.farmasi-modal-resep .telaah-table-wrap td .telaah-stock-badge.is-short {
+  color: #9a3412;
+  background: #ffedd5;
+  border-color: #fdba74;
+}
+
+.theme-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-stock-badge.is-empty,
+.sirapi-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-stock-badge.is-empty {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.theme-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-stock-badge.is-short,
+.sirapi-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-stock-badge.is-short {
+  color: #fdba74;
+  background: rgba(234, 88, 12, 0.2);
+  border-color: rgba(251, 146, 60, 0.38);
+}
+
+.telaah-stock-note {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.telaah-stock-note.is-empty {
+  color: #dc2626;
+}
+
+.telaah-stock-note.is-short {
+  color: #c2410c;
+}
+
+.theme-dark .telaah-stock-note.is-empty,
+.sirapi-dark .telaah-stock-note.is-empty {
+  color: #fca5a5;
+}
+
+.theme-dark .telaah-stock-note.is-short,
+.sirapi-dark .telaah-stock-note.is-short {
+  color: #fdba74;
+}
+
+.farmasi-modal-resep input.telaah-qty-input {
+  width: 78px;
+  height: 36px;
+  padding: 0 8px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.farmasi-modal-resep input.telaah-signa-input {
+  height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.telaah-signa-readonly {
+  font-size: 12px;
+}
+
+.farmasi-modal-resep .telaah-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(220, 38, 38, 0.28);
+  background: rgba(239, 68, 68, 0.08);
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.farmasi-modal-resep .telaah-delete-btn:hover {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(220, 38, 38, 0.5);
+}
+
+.theme-dark .farmasi-modal-resep .telaah-delete-btn,
+.sirapi-dark .farmasi-modal-resep .telaah-delete-btn {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.farmasi-modal-resep .telaah-skip-btn,
+.farmasi-modal-resep .telaah-restore-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.farmasi-modal-resep .telaah-skip-btn {
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: rgba(245, 158, 11, 0.1);
+  color: #b45309;
+}
+
+.farmasi-modal-resep .telaah-skip-btn:hover {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(217, 119, 6, 0.55);
+}
+
+.theme-dark .farmasi-modal-resep .telaah-skip-btn,
+.sirapi-dark .farmasi-modal-resep .telaah-skip-btn {
+  color: #fdba74;
+  border-color: rgba(251, 146, 60, 0.38);
+  background: rgba(234, 88, 12, 0.16);
+}
+
+.farmasi-modal-resep .telaah-restore-btn {
+  border: 1px solid rgba(13, 148, 136, 0.35);
+  background: rgba(13, 148, 136, 0.1);
+  color: #0f766e;
+}
+
+.farmasi-modal-resep .telaah-restore-btn:hover {
+  background: rgba(13, 148, 136, 0.18);
+  border-color: #0d9488;
+}
+
+.theme-dark .farmasi-modal-resep .telaah-restore-btn,
+.sirapi-dark .farmasi-modal-resep .telaah-restore-btn {
+  color: #5eead4;
+  border-color: rgba(45, 212, 191, 0.35);
+  background: rgba(20, 184, 166, 0.16);
+}
+
+.farmasi-modal-resep .telaah-row-skipped {
+  opacity: 0.72;
+}
+
+.farmasi-modal-resep .telaah-row-skipped .telaah-item-name {
+  text-decoration: line-through;
+}
+
+.farmasi-modal-resep .telaah-table-wrap td .telaah-origin-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.farmasi-modal-resep .telaah-table-wrap td .telaah-origin-pill.is-added {
+  color: #0369a1;
+  background: #e0f2fe;
+  border: 1px solid #7dd3fc;
+}
+
+.farmasi-modal-resep .telaah-table-wrap td .telaah-origin-pill.is-skipped {
+  color: #9a3412;
+  background: #ffedd5;
+  border: 1px solid #fdba74;
+}
+
+.farmasi-modal-resep .telaah-table-wrap td .telaah-origin-pill.is-served {
+  color: #047857;
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+}
+
+.theme-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-origin-pill.is-added,
+.sirapi-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-origin-pill.is-added {
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.18);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.theme-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-origin-pill.is-skipped,
+.sirapi-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-origin-pill.is-skipped {
+  color: #fdba74;
+  background: rgba(234, 88, 12, 0.2);
+  border-color: rgba(251, 146, 60, 0.38);
+}
+
+.theme-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-origin-pill.is-served,
+.sirapi-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-origin-pill.is-served {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.38);
+}
+
+/* Racikan dalam Modal */
+.telaah-racikan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.telaah-racikan-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.telaah-racikan-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.telaah-racikan-title {
+  color: #0d9488;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.theme-dark .telaah-racikan-title,
+.sirapi-dark .telaah-racikan-title {
+  color: #5eead4;
+}
+
+.telaah-racikan-meta {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.telaah-racikan-signa {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: min(320px, 100%);
+  flex: 0 1 360px;
+}
+
+.telaah-racikan-signa-label {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.telaah-racikan-note {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.farmasi-modal-resep .telaah-racikan-table-wrap table {
+  min-width: 640px;
+}
+
+/* Status Fornas & Baris Tambah Obat Otomatis */
+.farmasi-modal-resep .telaah-table-wrap td .telaah-fornas-badge,
+.telaah-autocomplete-dropdown .telaah-fornas-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.farmasi-modal-resep .telaah-table-wrap td .telaah-fornas-badge.is-fornas,
+.telaah-autocomplete-dropdown .telaah-fornas-badge.is-fornas {
+  color: #0f766e;
+  background: rgba(20, 184, 166, 0.14);
+  border: 1px solid rgba(13, 148, 136, 0.28);
+}
+
+.farmasi-modal-resep .telaah-table-wrap td .telaah-fornas-badge.is-non-fornas,
+.telaah-autocomplete-dropdown .telaah-fornas-badge.is-non-fornas {
+  color: #9a3412;
+  background: #ffedd5;
+  border: 1px solid #fdba74;
+}
+
+.theme-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-fornas-badge.is-fornas,
+.sirapi-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-fornas-badge.is-fornas,
+.theme-dark .telaah-autocomplete-dropdown .telaah-fornas-badge.is-fornas,
+.sirapi-dark .telaah-autocomplete-dropdown .telaah-fornas-badge.is-fornas {
+  color: #5eead4;
+  background: rgba(20, 184, 166, 0.18);
+  border-color: rgba(45, 212, 191, 0.36);
+}
+
+.theme-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-fornas-badge.is-non-fornas,
+.sirapi-dark .farmasi-modal-resep .telaah-table-wrap td .telaah-fornas-badge.is-non-fornas,
+.theme-dark .telaah-autocomplete-dropdown .telaah-fornas-badge.is-non-fornas,
+.sirapi-dark .telaah-autocomplete-dropdown .telaah-fornas-badge.is-non-fornas {
+  color: #fdba74;
+  background: rgba(234, 88, 12, 0.2);
+  border-color: rgba(251, 146, 60, 0.38);
+}
+
+.telaah-fornas-empty {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.farmasi-modal-resep .telaah-table-wrap tr.telaah-add-row td {
+  background: rgba(13, 148, 136, 0.04);
+  border-top: 1px dashed var(--line);
+  border-bottom: 0;
+  padding: 8px 12px;
+}
+
+.theme-dark .farmasi-modal-resep .telaah-table-wrap tr.telaah-add-row td,
+.sirapi-dark .farmasi-modal-resep .telaah-table-wrap tr.telaah-add-row td {
+  background: rgba(20, 184, 166, 0.06);
+}
+
+.telaah-add-plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px dashed rgba(13, 148, 136, 0.45);
+  color: #0d9488;
+  background: rgba(13, 148, 136, 0.08);
+}
+
+.theme-dark .telaah-add-plus,
+.sirapi-dark .telaah-add-plus {
+  color: #5eead4;
+  border-color: rgba(94, 234, 212, 0.4);
+  background: rgba(20, 184, 166, 0.14);
+}
+
+.telaah-inline-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.telaah-inline-search-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.farmasi-modal-resep input.telaah-inline-search-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 92px 0 32px;
+  font-size: 13px;
+  background: var(--surface);
+}
+
+.telaah-inline-search-status {
+  position: absolute;
+  right: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #0d9488;
+  pointer-events: none;
+}
+
+.theme-dark .telaah-inline-search-status,
+.sirapi-dark .telaah-inline-search-status {
+  color: #5eead4;
+}
+
+.telaah-inline-clear-btn {
+  position: absolute;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.telaah-inline-clear-btn:hover {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+
+/* Autocomplete Dropdown (Keyboard-First) */
+.telaah-autocomplete-dropdown {
+  z-index: 1060;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 18px 36px rgba(15, 23, 42, 0.24);
+}
+
+.theme-dark .telaah-autocomplete-dropdown,
+.sirapi-dark .telaah-autocomplete-dropdown {
+  border-color: #355064;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+
+.telaah-autocomplete-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.telaah-autocomplete-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s ease, border-color 0.1s ease;
+}
+
+.telaah-autocomplete-item.is-active {
+  background: rgba(13, 148, 136, 0.12);
+  border-color: rgba(13, 148, 136, 0.35);
+}
+
+.theme-dark .telaah-autocomplete-item.is-active,
+.sirapi-dark .telaah-autocomplete-item.is-active {
+  background: rgba(20, 184, 166, 0.2);
+  border-color: rgba(45, 212, 191, 0.42);
+}
+
+.telaah-autocomplete-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.telaah-autocomplete-main strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.telaah-autocomplete-code {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.telaah-autocomplete-aside {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.telaah-autocomplete-stok {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.telaah-autocomplete-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-soft);
+  font-size: 11px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.telaah-autocomplete-state {
+  padding: 14px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.telaah-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.telaah-btn-secondary:hover:not(:disabled) {
+  border-color: #0d9488;
+}
+
+.telaah-btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.telaah-stok-habis {
+  color: #dc2626;
+}
+
+.telaah-stok-tersedia {
+  color: #047857;
+}
+
+.theme-dark .telaah-stok-habis,
+.sirapi-dark .telaah-stok-habis {
+  color: #fca5a5;
+}
+
+.theme-dark .telaah-stok-tersedia,
+.sirapi-dark .telaah-stok-tersedia {
+  color: #6ee7b7;
+}
+
+.telaah-modal-footer {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.telaah-footer-info {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.telaah-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
 }

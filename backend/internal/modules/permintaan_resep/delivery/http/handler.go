@@ -3,8 +3,10 @@ package permintaanresephttp
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
+	"simrs-backend/internal/modules/autentikasi"
 	modul "simrs-backend/internal/modules/permintaan_resep"
 	"simrs-backend/internal/shared/httpresponse"
 )
@@ -58,8 +60,10 @@ func (h *Handler) DetailPermintaan(c *gin.Context) {
 func (h *Handler) CariObat(c *gin.Context) {
 	q := c.Query("q")
 	kdBangsal := c.Query("kd_bangsal")
+	posisi := c.Query("posisi")
+	kdPoli := c.Query("kd_poli")
 
-	hasil, err := h.layanan.CariObat(c.Request.Context(), q, kdBangsal)
+	hasil, err := h.layanan.CariObat(c.Request.Context(), q, kdBangsal, posisi, kdPoli)
 	if err != nil {
 		h.error(c, err)
 		return
@@ -75,10 +79,12 @@ func (h *Handler) ValidasiResep(c *gin.Context) {
 		return
 	}
 
-	// Ambil username / kode petugas jika login ada
-	if petugas, ok := c.Get("username"); ok && req.Petugas == "" {
-		if s, ok := petugas.(string); ok {
-			req.Petugas = s
+	// Ambil username petugas dari konteks autentikasi jika belum diisi di payload
+	if strings.TrimSpace(req.Petugas) == "" {
+		if nilaiPengguna, ok := c.Get(autentikasi.ContextKeyPengguna); ok {
+			if pengguna, valid := nilaiPengguna.(autentikasi.Pengguna); valid {
+				req.Petugas = strings.TrimSpace(pengguna.Username)
+			}
 		}
 	}
 
@@ -102,6 +108,8 @@ func (h *Handler) error(c *gin.Context, err error) {
 		httpresponse.Error(c, http.StatusBadRequest, "SEP_REQUIRED", "Pasien BPJS belum memiliki No. SEP. Validasi tidak dapat dilanjutkan.")
 	case errors.Is(err, modul.ErrBillingTerkunci):
 		httpresponse.Error(c, http.StatusConflict, "BILLING_LOCKED", "Data billing pasien sudah terverifikasi atau kunjungan dibatalkan")
+	case errors.Is(err, modul.ErrTidakAdaObatValid):
+		httpresponse.Error(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
 	default:
 		httpresponse.Error(c, http.StatusInternalServerError, "SERVER_ERROR", err.Error())
 	}
