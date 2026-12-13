@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"simrs-backend/internal/modules/autentikasi"
+	"simrs-backend/internal/shared/auditctx"
 	"simrs-backend/internal/shared/httpresponse"
 )
 
@@ -93,6 +94,7 @@ func (h *Handler) Middleware() gin.HandlerFunc {
 
 		c.Set(autentikasi.ContextKeyPengguna, user)
 		c.Set(autentikasi.ContextKeyToken, parts[1])
+		c.Request = c.Request.WithContext(auditctx.WithUsere(c.Request.Context(), user.Username))
 		c.Next()
 	}
 }

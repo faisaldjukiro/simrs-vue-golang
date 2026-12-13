@@ -84,10 +84,10 @@ import (
 	permintaanlaboratoriumhttp "simrs-backend/internal/modules/permintaan_laboratorium/delivery/http"
 	"simrs-backend/internal/modules/permintaan_radiologi"
 	permintaanradiologihttp "simrs-backend/internal/modules/permintaan_radiologi/delivery/http"
-	"simrs-backend/internal/modules/pews_anak"
-	pewsanakhttp "simrs-backend/internal/modules/pews_anak/delivery/http"
 	"simrs-backend/internal/modules/permintaan_resep"
 	permintaanresephttp "simrs-backend/internal/modules/permintaan_resep/delivery/http"
+	"simrs-backend/internal/modules/pews_anak"
+	pewsanakhttp "simrs-backend/internal/modules/pews_anak/delivery/http"
 	"simrs-backend/internal/modules/resep"
 	resephttp "simrs-backend/internal/modules/resep/delivery/http"
 	"simrs-backend/internal/modules/resume_pasien"
@@ -156,7 +156,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	simrsDB, err := database.OpenMySQLLazy(simrsDatabaseConfig)
+	simrsDB, err := database.OpenSIMRSMySQLLazy(simrsDatabaseConfig)
 	if err != nil {
 		log.Fatal(err)
 	}
