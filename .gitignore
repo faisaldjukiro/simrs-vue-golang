@@ -54,3 +54,6 @@ Desktop.ini
 # File migration/seeder SQL adalah source code dan tetap masuk Git.
 !/backend/migrations/
 !/backend/migrations/**/*.sql
+
+# Knowledge graph lokal (graphify)
+graphify-out/

@@ -1,0 +1,82 @@
+/* Style spesifik Catatan Pasien mengikuti pola CPPT / SOAP */
+.catatan-pasien-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.catatan-pasien-grid .form-input-field {
+  padding: 8px;
+  border: 1px solid #b8ddd7;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.58);
+}
+
+.theme-dark .catatan-pasien-grid .form-input-field,
+.sirapi-dark .catatan-pasien-grid .form-input-field {
+  border-color: #334155;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.catatan-view-card {
+  padding: 16px 20px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #0f172a;
+}
+
+.theme-dark .catatan-view-card,
+.sirapi-dark .catatan-view-card {
+  color: #f1f5f9;
+}
+
+.catatan-view-text {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #a9cec8;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.theme-dark .catatan-view-text,
+.sirapi-dark .catatan-view-text {
+  background: #1e293b;
+  border-color: #334155;
+  color: #f8fafc;
+}
+
+.catatan-badge-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.catatan-badge-status.ada {
+  color: #0d9488;
+  background: rgba(13, 148, 136, 0.12);
+  border: 1px solid rgba(13, 148, 136, 0.3);
+}
+
+.catatan-badge-status.kosong {
+  color: #64748b;
+  background: rgba(100, 116, 139, 0.1);
+  border: 1px solid rgba(100, 116, 139, 0.2);
+}
+
+.theme-dark .catatan-badge-status.ada,
+.sirapi-dark .catatan-badge-status.ada {
+  color: #5eead4;
+  background: rgba(45, 212, 191, 0.15);
+  border-color: rgba(45, 212, 191, 0.3);
+}

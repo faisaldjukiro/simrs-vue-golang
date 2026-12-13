@@ -33,8 +33,23 @@ func OpenMySQLLazy(cfg config.Database) (*sql.DB, error) {
 	return openMySQL(cfg)
 }
 
-func openMySQL(cfg config.Database) (*sql.DB, error) {
-	driverConfig := mysql.Config{
+// OpenSIMRSMySQLLazy membuka koneksi pool SIMRS tanpa ping awal sekaligus mencatat
+// setiap mutasi SQL (INSERT/UPDATE/DELETE) yang berhasil ke tabel trackersql.
+func OpenSIMRSMySQLLazy(cfg config.Database) (*sql.DB, error) {
+	driverCfg := mysqlDriverConfig(cfg)
+	parsedCfg, err := mysql.ParseDSN(driverCfg.FormatDSN())
+	if err != nil {
+		return nil, fmt.Errorf("parse SIMRS MySQL DSN: %w", err)
+	}
+	baseConnector, err := mysql.NewConnector(parsedCfg)
+	if err != nil {
+		return nil, fmt.Errorf("create SIMRS MySQL connector: %w", err)
+	}
+	return sql.OpenDB(newTrackerConnector(baseConnector)), nil
+}
+
+func mysqlDriverConfig(cfg config.Database) mysql.Config {
+	return mysql.Config{
 		User:                 cfg.Username,
 		Passwd:               cfg.Password,
 		Net:                  "tcp",
@@ -48,7 +63,10 @@ func openMySQL(cfg config.Database) (*sql.DB, error) {
 			"charset": "utf8mb4",
 		},
 	}
+}
 
+func openMySQL(cfg config.Database) (*sql.DB, error) {
+	driverConfig := mysqlDriverConfig(cfg)
 	db, err := sql.Open("mysql", driverConfig.FormatDSN())
 	if err != nil {
 		return nil, fmt.Errorf("open MySQL: %w", err)

@@ -35,6 +35,8 @@ import (
 	bpjshttp "simrs-backend/internal/modules/bpjs/delivery/http"
 	dataklaim "simrs-backend/internal/modules/bpjs/vclaim/monitoring/data_klaim"
 	dataklaimhttp "simrs-backend/internal/modules/bpjs/vclaim/monitoring/data_klaim/delivery/http"
+	"simrs-backend/internal/modules/catatan_pasien"
+	catatanpasienhttp "simrs-backend/internal/modules/catatan_pasien/delivery/http"
 	"simrs-backend/internal/modules/checklist_pre_operasi"
 	checklistpreoperasihttp "simrs-backend/internal/modules/checklist_pre_operasi/delivery/http"
 	"simrs-backend/internal/modules/cppt"
@@ -82,6 +84,8 @@ import (
 	permintaanlaboratoriumhttp "simrs-backend/internal/modules/permintaan_laboratorium/delivery/http"
 	"simrs-backend/internal/modules/permintaan_radiologi"
 	permintaanradiologihttp "simrs-backend/internal/modules/permintaan_radiologi/delivery/http"
+	"simrs-backend/internal/modules/permintaan_resep"
+	permintaanresephttp "simrs-backend/internal/modules/permintaan_resep/delivery/http"
 	"simrs-backend/internal/modules/pews_anak"
 	pewsanakhttp "simrs-backend/internal/modules/pews_anak/delivery/http"
 	"simrs-backend/internal/modules/resep"
@@ -152,7 +156,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	simrsDB, err := database.OpenMySQLLazy(simrsDatabaseConfig)
+	simrsDB, err := database.OpenSIMRSMySQLLazy(simrsDatabaseConfig)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -232,6 +236,8 @@ func main() {
 	resumePasienHandler := resumepasienhttp.NewHandler(resume_pasien.NewLayanan(resumePasienRepositori))
 	resepRepositori := resep.NewRepositori(simrsDB, simrsDB)
 	resepHandler := resephttp.NewHandler(resep.NewLayanan(resepRepositori))
+	permintaanResepRepositori := permintaan_resep.NewRepositori(simrsDB)
+	permintaanResepHandler := permintaanresephttp.NewHandler(permintaan_resep.NewLayanan(permintaanResepRepositori))
 	aktivitasLogRepositori := aktivitas_log.NewRepositori(db, simrsDB)
 	aktivitasLogHandler := aktivitasloghttp.NewHandler(aktivitasLogRepositori)
 	whatsappGatewayHandler := whatsappgatewayhttp.NewHandler(whatsapp_gateway.NewLayanan(
@@ -243,6 +249,7 @@ func main() {
 	rujukanInternalRepositori := rujukan_internal.NewRepositori(db, simrsDB)
 	rujukanInternalPoliHandler := rujukaninternalhttp.NewHandler(rujukanInternalRepositori, rujukan_internal.Ralan)
 	rujukanInternalRanapHandler := rujukaninternalhttp.NewHandler(rujukanInternalRepositori, rujukan_internal.Ranap)
+	catatanPasienHandler := catatanpasienhttp.NewHandler(catatan_pasien.NewRepositori(simrsDB))
 
 	router := gin.New()
 	router.Use(gin.Logger(), aktivitas_log.Middleware(aktivitasLogRepositori), gin.Recovery())
@@ -291,10 +298,12 @@ func main() {
 		ResumePasien:            resumePasienHandler,
 		ResumePasienRanap:       resumePasienRanapHandler,
 		Resep:                   resepHandler,
+		PermintaanResep:         permintaanResepHandler,
 		WhatsAppGateway:         whatsappGatewayHandler,
 		Ventilator:              ventilatorHandler,
 		RujukanInternalPoli:     rujukanInternalPoliHandler,
 		RujukanInternalRanap:    rujukanInternalRanapHandler,
+		CatatanPasien:           catatanPasienHandler,
 	})
 	sahrulroutes.Register(router, sahrulroutes.Dependencies{})
 

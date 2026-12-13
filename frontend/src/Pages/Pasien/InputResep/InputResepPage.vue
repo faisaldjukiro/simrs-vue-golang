@@ -52,7 +52,6 @@ const {
   hitungJumlahRacik,
   hitungKandunganDariP,
   hitungSemuaDetailRacik,
-  addRacikMedicine,
   addRacik,
   editRacikan,
   batalEditRacikan,
@@ -223,8 +222,7 @@ const {
           </div>
 
           <div class="recipe-search compact">
-            <InputPencarian v-model="racikMedicine" label="Obat Racikan" code-field="kode_brng" name-field="nama_brng" right-field="harga" :right-formatter="rupiah" :search="cariObat" placeholder="Cari obat untuk racikan..." :disabled="locked"/>
-            <button type="button" class="recipe-action-button" :disabled="locked||!racikMedicine.kode_brng" @click="addRacikMedicine"><Plus :size="15"/> Tambah</button>
+            <InputPencarian v-model="racikMedicine" label="Obat Racikan" code-field="kode_brng" name-field="nama_brng" right-field="harga" :right-formatter="rupiah" :search="cariObat" placeholder="Cari obat untuk racikan (klik nama obat untuk langsung tambah)..." :disabled="locked"/>
           </div>
 
           <div v-if="racikDraft.detail.length" class="racik-khanza-table racik-detail-table">

@@ -37,6 +37,7 @@ import PerencanaanPemulanganPage from '../../Pages/RawatInap/PerencanaanPemulang
 import KardeksPage from '../../Pages/RawatInap/Kardeks/KardeksPage.vue'
 import RingkasanPage from '../../Pages/Pasien/Ringkasan/RingkasanPage.vue'
 import EdukasiPasienPage from '../../Pages/RawatInap/EdukasiPasien/EdukasiPasienPage.vue'
+import CatatanPasienPage from '../../Pages/Pasien/CatatanPasien/CatatanPasienPage.vue'
 
 const { ArrowLeft, LayoutDashboard, PanelLeftClose, PanelLeftOpen, Search, ShieldX, WifiOff } = LucideIcons
 
@@ -106,6 +107,7 @@ const halamanSidebar = {
   ventilator: VentilatorPage,
   rujukan_internal_poli: RujukanInternalPage,
   rujukan_internal_ranap: RujukanInternalPage,
+  catatan_pasien: CatatanPasienPage,
 }
 
 const daftarSidebarAktif = computed(() => {
@@ -166,6 +168,7 @@ const propertiHalamanAktif = computed(() => {
     properti.namaModul = props.moduleName
   }
   if (kodeSidebarAktif.value === 'diagnosa') properti.moduleName = props.moduleName
+  if (kodeSidebarAktif.value === 'catatan_pasien') properti.moduleName = props.moduleName
   if (['rujukan_internal_poli', 'rujukan_internal_ranap'].includes(kodeSidebarAktif.value)) properti.moduleName = props.moduleName
   if (['input_resep', 'copy_resep', 'sidebar_0007'].includes(kodeSidebarAktif.value)) properti.moduleName = props.moduleName
   if (kodeSidebarAktif.value === 'input_resep') properti.copiedResep = copyResepDraft.value
