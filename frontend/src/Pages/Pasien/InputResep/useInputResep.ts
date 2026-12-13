@@ -188,13 +188,11 @@ export function useInputResep(props) {
     form.jam = now()
     form.status = statusRawat()
     form.judul = copy.sumber?.judul ? `Copy ${copy.sumber.judul}` : `Copy resep ${copy.sumber?.no_resep || ''}`
-    if(!form.no_resep){
-      try{
-        const nomor = await resepNomorAuto(props.token, form.tgl_peresepan)
-        form.no_resep = nomor?.no_resep || ''
-      }catch{
-        form.no_resep = ''
-      }
+    try{
+      const nomor = await resepNomorAuto(props.token, form.tgl_peresepan)
+      form.no_resep = nomor?.no_resep || ''
+    }catch{
+      form.no_resep = ''
     }
     const dokterCopy = {
       kd_dokter: props.patient?.kd_dokter || copy.sumber?.kd_dokter || doctor.value?.kd_dokter || '',
@@ -295,13 +293,19 @@ export function useInputResep(props) {
   function hitungSemuaDetailRacik(){
     racikDraft.detail.forEach(hitungJumlahRacik)
   }
-  function addRacikMedicine(){
-    if(!racikMedicine.value?.kode_brng)return
-    if(angka(racikMedicine.value.harga, 0) <= 0){
+  function addRacikMedicine(obatDipilih = racikMedicine.value){
+    if(!obatDipilih?.kode_brng)return
+    if(angka(obatDipilih.harga, 0) <= 0){
       notifikasi.peringatan('Maaf, harga obat masih 0 sehingga tidak bisa dipilih.')
+      racikMedicine.value={}
       return
     }
-    const detail = normalisasiDetailRacik({...racikMedicine.value,jml:0,p1:1,p2:1,kandungan:''})
+    if(racikDraft.detail.some(item => item.kode_brng === obatDipilih.kode_brng)){
+      notifikasi.peringatan(`Obat ${obatDipilih.nama_brng || obatDipilih.kode_brng} sudah ada dalam racikan ini.`)
+      racikMedicine.value={}
+      return
+    }
+    const detail = normalisasiDetailRacik({...obatDipilih,jml:0,p1:1,p2:1,kandungan:''})
     hitungKandunganDariP(detail)
     racikDraft.detail.push(detail)
     racikMedicine.value={}
@@ -370,8 +374,9 @@ export function useInputResep(props) {
     if(!items.value.length&&!racikan.value.length){notifikasi.gagal('Tambahkan obat atau racikan');return}
     saving.value=true
     try{
-      await simpanResep(props.token,{...form,kd_dokter:form.kd_dokter||doctor.value.kd_dokter,obat:items.value,racikan:racikan.value,is_ubah:editing.value})
-      notifikasi.sukses('Resep berhasil disimpan')
+      const res = await simpanResep(props.token,{...form,kd_dokter:form.kd_dokter||doctor.value.kd_dokter,obat:items.value,racikan:racikan.value,is_ubah:editing.value})
+      const nomorTersimpan = res?.no_resep || form.no_resep
+      notifikasi.sukses(nomorTersimpan ? `Resep ${nomorTersimpan} berhasil disimpan` : (res?.pesan || 'Resep berhasil disimpan'))
       await load()
       await reset()
     }catch(e){
@@ -386,6 +391,17 @@ export function useInputResep(props) {
     try{await hapusResep(props.token,row.no_resep);notifikasi.sukses('Resep dihapus');await load()}catch(e){notifikasi.gagal(e.message)}
   }
   
+  watch(()=>form.tgl_peresepan, async (tglBaru, tglLama) => {
+    if(!tglBaru || tglBaru === tglLama || editing.value || loading.value) return
+    try{
+      const nomor = await resepNomorAuto(props.token, tglBaru)
+      if(!editing.value && form.tgl_peresepan === tglBaru){
+        form.no_resep = nomor?.no_resep || ''
+      }
+    }catch{
+      // Biarkan backend menentukan nomor berikutnya saat disimpan
+    }
+  })
   watch(()=>doctor.value?.kd_dokter,v=>{form.kd_dokter=v||''})
   watch(()=>depoGudang.value, v=>{
     form.kd_bangsal = v?.kd_bangsal || ''
@@ -398,6 +414,9 @@ export function useInputResep(props) {
     timerCariObat = window.setTimeout(cariBanyakObat, 300)
   })
   watch(()=>props.copiedResep, (copy)=>terapkanCopyResep(copy))
+  watch(racikMedicine, (item) => {
+    if(item?.kode_brng) addRacikMedicine(item)
+  })
   watch(()=>racikDraft.jml_dr, hitungSemuaDetailRacik)
   onMounted(load)
   return {

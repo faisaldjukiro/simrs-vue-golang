@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/go-sql-driver/mysql"
 )
 
 var (
@@ -232,14 +235,41 @@ func (r *Repositori) DaftarMetodeRacik(ctx context.Context) ([]MetodeRacik, erro
 	}
 	return out, rows.Err()
 }
-func (r *Repositori) AutoNomorResep(ctx context.Context, tanggal string) (string, error) {
+
+type queryerResep interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func (r *Repositori) nomorResepBerikutnya(ctx context.Context, q queryerResep, tanggal, minimalSetelah string) (string, error) {
 	t, e := time.Parse("2006-01-02", tanggal)
 	if e != nil {
 		return "", inputTidakValid("format tanggal tidak valid")
 	}
+	prefix := t.Format("20060102")
 	var n int
-	_ = r.simrsDB.QueryRowContext(ctx, `SELECT COALESCE(MAX(CAST(RIGHT(no_resep,4) AS UNSIGNED)),0) FROM resep_obat WHERE tgl_peresepan=?`, tanggal).Scan(&n)
-	return fmt.Sprintf("%s%04d", t.Format("20060102"), n+1), nil
+	if e = q.QueryRowContext(ctx, `
+		SELECT COALESCE(MAX(CAST(SUBSTRING(no_resep, 9) AS UNSIGNED)), 0)
+		FROM resep_obat
+		WHERE no_resep LIKE CONCAT(?, '%')
+		  AND SUBSTRING(no_resep, 9) REGEXP '^[0-9]{4,5}$'
+	`, prefix).Scan(&n); e != nil {
+		return "", fmt.Errorf("baca nomor resep terakhir: %w", e)
+	}
+	if strings.HasPrefix(minimalSetelah, prefix) && len(minimalSetelah) > 8 {
+		if seq, convErr := strconv.Atoi(minimalSetelah[8:]); convErr == nil && seq > n && seq < 100000 {
+			n = seq
+		}
+	}
+	return fmt.Sprintf("%s%04d", prefix, n+1), nil
+}
+
+func (r *Repositori) AutoNomorResep(ctx context.Context, tanggal string) (string, error) {
+	return r.nomorResepBerikutnya(ctx, r.simrsDB, tanggal, "")
+}
+
+func isDuplicateKeyMySQL(err error) bool {
+	var mysqlErr *mysql.MySQLError
+	return errors.As(err, &mysqlErr) && mysqlErr.Number == 1062
 }
 func (r *Repositori) DaftarResep(ctx context.Context, noRawat string) ([]ResepHeader, error) {
 	rows, e := r.simrsDB.QueryContext(ctx, `SELECT ro.no_resep,DATE_FORMAT(IF(ro.tgl_peresepan IS NULL OR ro.tgl_peresepan='0000-00-00',ro.tgl_perawatan,ro.tgl_peresepan),'%Y-%m-%d'),TIME_FORMAT(IF(ro.jam_peresepan IS NULL OR ro.jam_peresepan='00:00:00',ro.jam,ro.jam_peresepan),'%H:%i:%s'),ro.no_rawat,ro.kd_dokter,COALESCE(d.nm_dokter,''),COALESCE(ro.status,''),'' AS kd_bangsal,'' AS nm_bangsal,COALESCE(ro.judul,''),COALESCE((SELECT SUM(rd.jml*COALESCE(db.ralan,0)) FROM resep_dokter rd LEFT JOIN databarang db ON db.kode_brng=rd.kode_brng WHERE rd.no_resep=ro.no_resep),0),(SELECT COUNT(*) FROM resep_dokter rd WHERE rd.no_resep=ro.no_resep),(SELECT COUNT(*) FROM resep_dokter_racikan rr WHERE rr.no_resep=ro.no_resep) FROM resep_obat ro LEFT JOIN dokter d ON d.kd_dokter=ro.kd_dokter WHERE ro.no_rawat=? ORDER BY ro.tgl_peresepan DESC,ro.jam_peresepan DESC`, noRawat)
@@ -327,50 +357,125 @@ func (r *Repositori) DetailResep(ctx context.Context, no string) (ResepLengkap, 
 	racikRows.Close()
 	return h, nil
 }
-func (r *Repositori) SimpanResep(ctx context.Context, in InputSimpanResep) error {
+func (r *Repositori) SimpanResep(ctx context.Context, in InputSimpanResep) (string, error) {
 	tx, e := r.simrsDB.BeginTx(ctx, nil)
 	if e != nil {
-		return e
+		return "", e
 	}
 	defer tx.Rollback()
 	var terkunci bool
 	_ = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM billing WHERE no_rawat=?) OR EXISTS(SELECT 1 FROM reg_periksa WHERE no_rawat=? AND stts='Batal')`, in.NoRawat, in.NoRawat).Scan(&terkunci)
 	if terkunci {
-		return ErrBillingTerkunci
+		return "", ErrBillingTerkunci
 	}
+	noResep := strings.TrimSpace(in.NoResep)
 	if in.IsUbah {
 		for _, t := range []string{"resep_dokter_racikan_detail", "resep_dokter_racikan", "resep_dokter"} {
-			if _, e = tx.ExecContext(ctx, "DELETE FROM "+t+" WHERE no_resep=?", in.NoResep); e != nil {
-				return e
+			if _, e = tx.ExecContext(ctx, "DELETE FROM "+t+" WHERE no_resep=?", noResep); e != nil {
+				return "", e
 			}
 		}
-		_, e = tx.ExecContext(ctx, `UPDATE resep_obat SET tgl_peresepan=?,jam_peresepan=?,no_rawat=?,kd_dokter=?,status=?,judul=? WHERE no_resep=?`, in.TglPeresepan, in.Jam, in.NoRawat, in.KdDokter, in.Status, in.Judul, in.NoResep)
-	} else {
-		_, e = tx.ExecContext(ctx, `INSERT INTO resep_obat(no_resep,tgl_perawatan,jam,no_rawat,kd_dokter,tgl_peresepan,jam_peresepan,status,tgl_penyerahan,jam_penyerahan,judul) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, in.NoResep, "0000-00-00", "00:00:00", in.NoRawat, in.KdDokter, in.TglPeresepan, in.Jam, in.Status, "0000-00-00", "00:00:00", in.Judul)
-	}
-	if e != nil {
-		return e
-	}
-	for _, i := range in.Obat {
-		if i.KodeBarang == "" || i.Jumlah <= 0 {
-			continue
+		_, e = tx.ExecContext(ctx, `UPDATE resep_obat SET tgl_peresepan=?,jam_peresepan=?,no_rawat=?,kd_dokter=?,status=?,judul=? WHERE no_resep=?`, in.TglPeresepan, in.Jam, in.NoRawat, in.KdDokter, in.Status, in.Judul, noResep)
+		if e != nil {
+			return "", e
 		}
-		if _, e = tx.ExecContext(ctx, `INSERT INTO resep_dokter(no_resep,kode_brng,jml,aturan_pakai) VALUES(?,?,?,?)`, in.NoResep, i.KodeBarang, i.Jumlah, i.AturanPakai); e != nil {
-			return e
+	} else {
+		tResep, parseErr := time.Parse("2006-01-02", in.TglPeresepan)
+		if parseErr != nil {
+			return "", inputTidakValid("format tanggal peresepan tidak valid")
+		}
+		prefixResep := tResep.Format("20060102")
+		const maksPercobaan = 25
+		kandidat := noResep
+		for percobaan := 0; percobaan < maksPercobaan; percobaan++ {
+			sudahAda := false
+			cocokTanggal := kandidat != "" && strings.HasPrefix(kandidat, prefixResep)
+			if cocokTanggal && percobaan == 0 {
+				// Pakai koneksi pool utama (bukan snapshot tx REPEATABLE READ) agar nomor baru antar sesi langsung terlihat.
+				if err := r.simrsDB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM resep_obat WHERE no_resep=?)`, kandidat).Scan(&sudahAda); err != nil {
+					return "", err
+				}
+			}
+			if !cocokTanggal || sudahAda || percobaan > 0 {
+				nomorBaru, err := r.nomorResepBerikutnya(ctx, r.simrsDB, in.TglPeresepan, kandidat)
+				if err != nil {
+					return "", err
+				}
+				kandidat = nomorBaru
+			}
+			_, e = tx.ExecContext(ctx, `INSERT INTO resep_obat(no_resep,tgl_perawatan,jam,no_rawat,kd_dokter,tgl_peresepan,jam_peresepan,status,tgl_penyerahan,jam_penyerahan,judul) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, kandidat, "0000-00-00", "00:00:00", in.NoRawat, in.KdDokter, in.TglPeresepan, in.Jam, in.Status, "0000-00-00", "00:00:00", in.Judul)
+			if e == nil {
+				noResep = kandidat
+				break
+			}
+			if isDuplicateKeyMySQL(e) && percobaan < maksPercobaan-1 {
+				continue
+			}
+			return "", e
+		}
+		if noResep == "" {
+			return "", fmt.Errorf("gagal menentukan nomor resep baru")
+		}
+	}
+	for _, i := range gabungItemObatUnik(in.Obat) {
+		if _, e = tx.ExecContext(ctx, `INSERT INTO resep_dokter(no_resep,kode_brng,jml,aturan_pakai) VALUES(?,?,?,?)`, noResep, i.KodeBarang, i.Jumlah, i.AturanPakai); e != nil {
+			return "", e
 		}
 	}
 	for n, rc := range in.Racikan {
 		no := fmt.Sprintf("%d", n+1)
-		if _, e = tx.ExecContext(ctx, `INSERT INTO resep_dokter_racikan(no_resep,no_racik,nama_racik,kd_racik,jml_dr,aturan_pakai,keterangan) VALUES(?,?,?,?,?,?,?)`, in.NoResep, no, rc.NamaRacik, rc.KdRacik, rc.JumlahDr, rc.AturanPakai, rc.Keterangan); e != nil {
-			return e
+		if _, e = tx.ExecContext(ctx, `INSERT INTO resep_dokter_racikan(no_resep,no_racik,nama_racik,kd_racik,jml_dr,aturan_pakai,keterangan) VALUES(?,?,?,?,?,?,?)`, noResep, no, rc.NamaRacik, rc.KdRacik, rc.JumlahDr, rc.AturanPakai, rc.Keterangan); e != nil {
+			return "", e
 		}
-		for _, d := range rc.Detail {
-			if _, e = tx.ExecContext(ctx, `INSERT INTO resep_dokter_racikan_detail(no_resep,no_racik,kode_brng,jml,p1,p2,kandungan) VALUES(?,?,?,?,?,?,?)`, in.NoResep, no, d.KodeBarang, d.Jumlah, d.P1, d.P2, d.Kandungan); e != nil {
-				return e
+		for _, d := range gabungBahanRacikUnik(rc.Detail) {
+			if _, e = tx.ExecContext(ctx, `INSERT INTO resep_dokter_racikan_detail(no_resep,no_racik,kode_brng,jml,p1,p2,kandungan) VALUES(?,?,?,?,?,?,?)`, noResep, no, d.KodeBarang, d.Jumlah, d.P1, d.P2, d.Kandungan); e != nil {
+				return "", e
 			}
 		}
 	}
-	return tx.Commit()
+	if e = tx.Commit(); e != nil {
+		return "", e
+	}
+	return noResep, nil
+}
+
+func gabungItemObatUnik(daftar []ItemResep) []ItemResep {
+	hasil := make([]ItemResep, 0, len(daftar))
+	indeks := make(map[string]int, len(daftar))
+	for _, item := range daftar {
+		item.KodeBarang = strings.TrimSpace(item.KodeBarang)
+		if item.KodeBarang == "" || item.Jumlah <= 0 {
+			continue
+		}
+		if pos, ada := indeks[item.KodeBarang]; ada {
+			hasil[pos].Jumlah += item.Jumlah
+			if strings.TrimSpace(hasil[pos].AturanPakai) == "" {
+				hasil[pos].AturanPakai = item.AturanPakai
+			}
+			continue
+		}
+		indeks[item.KodeBarang] = len(hasil)
+		hasil = append(hasil, item)
+	}
+	return hasil
+}
+
+func gabungBahanRacikUnik(daftar []RacikanDetail) []RacikanDetail {
+	hasil := make([]RacikanDetail, 0, len(daftar))
+	indeks := make(map[string]int, len(daftar))
+	for _, item := range daftar {
+		item.KodeBarang = strings.TrimSpace(item.KodeBarang)
+		if item.KodeBarang == "" || item.Jumlah <= 0 {
+			continue
+		}
+		if pos, ada := indeks[item.KodeBarang]; ada {
+			hasil[pos].Jumlah += item.Jumlah
+			continue
+		}
+		indeks[item.KodeBarang] = len(hasil)
+		hasil = append(hasil, item)
+	}
+	return hasil
 }
 func (r *Repositori) HapusResep(ctx context.Context, no string) error {
 	tx, e := r.simrsDB.BeginTx(ctx, nil)

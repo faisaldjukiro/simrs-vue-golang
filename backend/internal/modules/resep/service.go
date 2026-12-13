@@ -62,19 +62,19 @@ func (l *Layanan) DetailResep(ctx context.Context, noResep string) (ResepLengkap
 	}
 	return l.repositori.DetailResep(ctx, strings.TrimSpace(noResep))
 }
-func (l *Layanan) SimpanResep(ctx context.Context, in InputSimpanResep) error {
+func (l *Layanan) SimpanResep(ctx context.Context, in InputSimpanResep) (string, error) {
 	in.NoRawat, in.NoResep, in.KdDokter = strings.TrimSpace(in.NoRawat), strings.TrimSpace(in.NoResep), strings.TrimSpace(in.KdDokter)
 	if in.NoRawat == "" {
-		return inputTidakValid("nomor rawat wajib diisi")
+		return "", inputTidakValid("nomor rawat wajib diisi")
 	}
-	if in.NoResep == "" {
-		return inputTidakValid("nomor resep wajib diisi")
+	if in.IsUbah && in.NoResep == "" {
+		return "", inputTidakValid("nomor resep wajib diisi")
 	}
 	if in.KdDokter == "" {
-		return inputTidakValid("dokter peresep wajib diisi")
+		return "", inputTidakValid("dokter peresep wajib diisi")
 	}
 	if len(in.Obat) == 0 && len(in.Racikan) == 0 {
-		return inputTidakValid("resep harus berisi minimal satu obat atau racikan")
+		return "", inputTidakValid("resep harus berisi minimal satu obat atau racikan")
 	}
 	if in.TglPeresepan == "" {
 		in.TglPeresepan = time.Now().Format("2006-01-02")

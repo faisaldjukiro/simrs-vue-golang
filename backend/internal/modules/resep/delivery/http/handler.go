@@ -109,11 +109,12 @@ func (h *Handler) SimpanResep(c *gin.Context) {
 		httpresponse.Error(c, 422, "RESEP_VALIDATION_ERROR", "Data resep tidak lengkap atau format salah")
 		return
 	}
-	if e := h.layanan.SimpanResep(c.Request.Context(), in); e != nil {
+	noResep, e := h.layanan.SimpanResep(c.Request.Context(), in)
+	if e != nil {
 		h.error(c, e)
 		return
 	}
-	httpresponse.Success(c, http.StatusOK, gin.H{"pesan": "Resep berhasil disimpan"})
+	httpresponse.Success(c, http.StatusOK, gin.H{"pesan": "Resep berhasil disimpan", "no_resep": noResep})
 }
 func (h *Handler) HapusResep(c *gin.Context) {
 	if e := h.layanan.HapusResep(c.Request.Context(), c.Param("no_resep")); e != nil {
