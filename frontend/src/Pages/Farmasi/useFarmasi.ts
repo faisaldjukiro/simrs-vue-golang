@@ -1,9 +1,10 @@
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import {
   fetchDaftarPermintaanResep,
   fetchDetailPermintaanResep,
   cariObatFarmasi,
   simpanValidasiResep,
+  type DetailPermintaanResepDto,
   type ItemPermintaanResepDto,
   type ObatItemDto,
   type RacikanItemDto,
@@ -25,6 +26,61 @@ export interface ItemObatKeranjang {
   diskon_persen: number
   subtotal: number
   aturan_pakai?: string
+}
+
+interface AudioNotifikasiTersimpan {
+  blob: Blob
+  nama: string
+}
+
+const databaseAudio = 'sirapi-pengaturan-lokal'
+const penyimpananAudio = 'audio-notifikasi'
+const kunciAudioResep = 'farmasi-resep-baru'
+
+function bukaDatabaseAudio(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(databaseAudio, 1)
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(penyimpananAudio)) {
+        request.result.createObjectStore(penyimpananAudio)
+      }
+    }
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error || new Error('IndexedDB tidak tersedia'))
+  })
+}
+
+async function bacaAudioLokal(): Promise<AudioNotifikasiTersimpan | null> {
+  const db = await bukaDatabaseAudio()
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(penyimpananAudio).objectStore(penyimpananAudio).get(kunciAudioResep)
+    request.onsuccess = () => {
+      db.close()
+      resolve(request.result || null)
+    }
+    request.onerror = () => {
+      db.close()
+      reject(request.error)
+    }
+  })
+}
+
+async function simpanAudioLokal(data: AudioNotifikasiTersimpan | null): Promise<void> {
+  const db = await bukaDatabaseAudio()
+  return new Promise((resolve, reject) => {
+    const transaksi = db.transaction(penyimpananAudio, 'readwrite')
+    const store = transaksi.objectStore(penyimpananAudio)
+    if (data) store.put(data, kunciAudioResep)
+    else store.delete(kunciAudioResep)
+    transaksi.oncomplete = () => {
+      db.close()
+      resolve()
+    }
+    transaksi.onerror = () => {
+      db.close()
+      reject(transaksi.error)
+    }
+  })
 }
 
 export function useFarmasi(props?: { token?: string; user?: any }) {
@@ -67,6 +123,14 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
   const savingValidasi = ref(false)
   const modalDetailPermintaan = ref(false)
   const permintaanTerpilih = ref<ItemPermintaanResepDto | null>(null)
+  const sinkronisasiOtomatis = ref(false)
+  const terakhirSinkron = ref('')
+  const gagalSinkronisasi = ref('')
+  const suaraNotifikasiAktif = ref(
+    typeof window === 'undefined' || localStorage.getItem('farmasi_suara_resep') !== 'mati',
+  )
+  const namaAudioKustom = ref('')
+  const menyimpanAudioKustom = ref(false)
 
   // State Form Telaah / Edit Obat Apotek
   const obatTelaah = ref<ObatTelaahItem[]>([])
@@ -83,9 +147,236 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
   const sudahCariObat = ref(false)
 
   const daftarPermintaanResep = ref<ItemPermintaanResepDto[]>([])
+  const resepDikenal = new Set<string>()
+  const intervalPolling = 5000
+  let baselineResepSiap = false
+  let timerPolling: number | undefined
+  let pollingBerjalan = false
+  let urutanMuatDaftar = 0
+  let urutanMuatDetail = 0
+  let konteksAudio: AudioContext | null = null
+  let urlAudioKustom = ''
+  let pemutarAudioKustom: HTMLAudioElement | null = null
+  let audioSedangBerbunyi = false
+  let oscillatorAlarmAktif: OscillatorNode | null = null
+  let gainAlarmAktif: GainNode | null = null
 
-  async function muatPermintaanResep() {
-    loadingPermintaan.value = true
+  function sinkronkanBarisPermintaan(header: ItemPermintaanResepDto) {
+    const index = daftarPermintaanResep.value.findIndex(item => item.no_resep === header.no_resep)
+    if (index >= 0) {
+      daftarPermintaanResep.value.splice(index, 1, { ...daftarPermintaanResep.value[index], ...header })
+    }
+  }
+
+  function siapkanAudioNotifikasi(paksa = false) {
+    if ((!suaraNotifikasiAktif.value && !paksa) || typeof window === 'undefined') return
+    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext
+    if (!AudioContextClass) return
+    if (!konteksAudio) konteksAudio = new AudioContextClass()
+    if (konteksAudio.state === 'suspended') void konteksAudio.resume()
+  }
+
+  function saatInteraksiPertama() {
+    siapkanAudioNotifikasi()
+  }
+
+  function hentikanAudioNotifikasi() {
+    pemutarAudioKustom?.pause()
+    if (pemutarAudioKustom) pemutarAudioKustom.currentTime = 0
+    if (oscillatorAlarmAktif) {
+      oscillatorAlarmAktif.onended = null
+      try { oscillatorAlarmAktif.stop() } catch { /* oscillator sudah berhenti */ }
+      oscillatorAlarmAktif.disconnect()
+    }
+    gainAlarmAktif?.disconnect()
+    oscillatorAlarmAktif = null
+    gainAlarmAktif = null
+    audioSedangBerbunyi = false
+  }
+
+  function bunyikanAlarmDefault(paksa = false) {
+    if (audioSedangBerbunyi) return
+    siapkanAudioNotifikasi(paksa)
+    if (!konteksAudio || konteksAudio.state !== 'running') return
+
+    const mulai = konteksAudio.currentTime
+    const oscillator = konteksAudio.createOscillator()
+    const gain = konteksAudio.createGain()
+    oscillator.type = 'square'
+    oscillator.frequency.setValueAtTime(880, mulai)
+    oscillator.frequency.setValueAtTime(660, mulai + 0.28)
+    oscillator.frequency.setValueAtTime(880, mulai + 0.56)
+    oscillator.frequency.setValueAtTime(660, mulai + 0.84)
+    oscillator.frequency.setValueAtTime(880, mulai + 1.12)
+    gain.gain.setValueAtTime(0.0001, mulai)
+    gain.gain.exponentialRampToValueAtTime(0.26, mulai + 0.03)
+    gain.gain.setValueAtTime(0.26, mulai + 1.25)
+    gain.gain.exponentialRampToValueAtTime(0.0001, mulai + 1.38)
+    oscillator.connect(gain)
+    gain.connect(konteksAudio.destination)
+    audioSedangBerbunyi = true
+    oscillatorAlarmAktif = oscillator
+    gainAlarmAktif = gain
+    oscillator.onended = () => {
+      if (oscillatorAlarmAktif !== oscillator) return
+      oscillator.disconnect()
+      gain.disconnect()
+      oscillatorAlarmAktif = null
+      gainAlarmAktif = null
+      audioSedangBerbunyi = false
+    }
+    oscillator.start(mulai)
+    oscillator.stop(mulai + 1.4)
+  }
+
+  function pasangAudioKustom(blob: Blob, nama: string) {
+    hentikanAudioNotifikasi()
+    if (urlAudioKustom) URL.revokeObjectURL(urlAudioKustom)
+    urlAudioKustom = URL.createObjectURL(blob)
+    pemutarAudioKustom = new Audio(urlAudioKustom)
+    pemutarAudioKustom.preload = 'auto'
+    pemutarAudioKustom.volume = 0.85
+    namaAudioKustom.value = nama
+  }
+
+  function putarAudioKustom() {
+    if (!pemutarAudioKustom) return false
+    if (audioSedangBerbunyi) return true
+    const pemutar = pemutarAudioKustom
+    audioSedangBerbunyi = true
+    pemutar.currentTime = 0
+    pemutar.onended = () => {
+      if (pemutarAudioKustom === pemutar) audioSedangBerbunyi = false
+    }
+    pemutar.onpause = () => {
+      if (pemutarAudioKustom === pemutar && !pemutar.ended) audioSedangBerbunyi = false
+    }
+    void pemutar.play().catch(() => {
+      if (pemutarAudioKustom !== pemutar) return
+      pemutar.onended = null
+      audioSedangBerbunyi = false
+      bunyikanAlarmDefault()
+    })
+    return true
+  }
+
+  function bunyikanResepBaru() {
+    if (!suaraNotifikasiAktif.value) return
+    if (!putarAudioKustom()) bunyikanAlarmDefault()
+  }
+
+  function bacaDurasiAudio(blob: Blob): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob)
+      const audio = new Audio(url)
+      const selesai = () => URL.revokeObjectURL(url)
+      audio.preload = 'metadata'
+      audio.onloadedmetadata = () => {
+        const durasi = audio.duration
+        selesai()
+        if (Number.isFinite(durasi)) resolve(durasi)
+        else reject(new Error('Durasi audio tidak dapat dibaca'))
+      }
+      audio.onerror = () => {
+        selesai()
+        reject(new Error('Format audio tidak didukung browser'))
+      }
+    })
+  }
+
+  async function pilihAudioNotifikasi(event: Event) {
+    const input = event.target as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+
+    const formatDidukung = file.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac)$/i.test(file.name)
+    if (!formatDidukung) {
+      notifikasi.peringatan('Pilih file audio MP3, WAV, M4A, atau AAC.')
+      return
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      notifikasi.peringatan('Ukuran audio maksimal 2 MB.')
+      return
+    }
+
+    menyimpanAudioKustom.value = true
+    try {
+      const durasi = await bacaDurasiAudio(file)
+      if (durasi > 10) {
+        notifikasi.peringatan('Durasi audio maksimal 10 detik.')
+        return
+      }
+      await simpanAudioLokal({ blob: file, nama: file.name })
+      pasangAudioKustom(file, file.name)
+      if (navigator.storage?.persist) void navigator.storage.persist()
+      notifikasi.sukses('Audio notifikasi tersimpan hanya di perangkat ini.')
+      putarAudioKustom()
+    } catch (err: any) {
+      notifikasi.gagal(err?.message || 'Gagal menyimpan audio notifikasi.')
+    } finally {
+      menyimpanAudioKustom.value = false
+    }
+  }
+
+  function previewAudioNotifikasi() {
+    if (!putarAudioKustom()) bunyikanAlarmDefault(true)
+  }
+
+  async function hapusAudioNotifikasi() {
+    try {
+      await simpanAudioLokal(null)
+      hentikanAudioNotifikasi()
+      pemutarAudioKustom = null
+      if (urlAudioKustom) URL.revokeObjectURL(urlAudioKustom)
+      urlAudioKustom = ''
+      namaAudioKustom.value = ''
+      notifikasi.sukses('Audio dikembalikan ke alarm default.')
+      bunyikanAlarmDefault(true)
+    } catch (err: any) {
+      notifikasi.gagal(err?.message || 'Gagal menghapus audio lokal.')
+    }
+  }
+
+  async function muatAudioNotifikasi() {
+    try {
+      const tersimpan = await bacaAudioLokal()
+      if (tersimpan?.blob) pasangAudioKustom(tersimpan.blob, tersimpan.nama)
+    } catch (err: any) {
+      console.warn('Audio notifikasi lokal tidak dapat dimuat:', err?.message)
+    }
+  }
+
+  function toggleSuaraNotifikasi() {
+    suaraNotifikasiAktif.value = !suaraNotifikasiAktif.value
+    localStorage.setItem('farmasi_suara_resep', suaraNotifikasiAktif.value ? 'aktif' : 'mati')
+    if (suaraNotifikasiAktif.value) {
+      siapkanAudioNotifikasi()
+      bunyikanResepBaru()
+    } else {
+      hentikanAudioNotifikasi()
+    }
+  }
+
+  function catatResepBaru(data: ItemPermintaanResepDto[], deteksiBaru: boolean) {
+    const baru = baselineResepSiap && deteksiBaru
+      ? data.filter(item => item.status === 'Belum Terlayani' && !resepDikenal.has(item.no_resep))
+      : []
+
+    data.forEach(item => resepDikenal.add(item.no_resep))
+    baselineResepSiap = true
+    if (!baru.length) return
+
+    bunyikanResepBaru()
+    notifikasi.info(baru.length === 1
+      ? `Resep baru ${baru[0].no_resep} masuk ke antrean farmasi.`
+      : `${baru.length} resep baru masuk ke antrean farmasi.`)
+  }
+
+  async function muatPermintaanResep(opsi: { silent?: boolean; deteksiBaru?: boolean } = {}) {
+    const silent = Boolean(opsi?.silent)
+    const urutan = ++urutanMuatDaftar
+    if (!silent) loadingPermintaan.value = true
     try {
       const data = await fetchDaftarPermintaanResep({
         tgl_mulai: filterPermintaan.value.tgl_mulai,
@@ -94,14 +385,22 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
         jenis_pelayanan: filterPermintaan.value.jenis_pelayanan,
         keyword: filterPermintaan.value.keyword,
       }, props?.token)
-      if (Array.isArray(data)) {
+      if (urutan === urutanMuatDaftar && Array.isArray(data)) {
+        catatResepBaru(data, Boolean(opsi?.deteksiBaru))
         daftarPermintaanResep.value = data
+        terakhirSinkron.value = new Date().toLocaleTimeString('id-ID', {
+          hour: '2-digit', minute: '2-digit', second: '2-digit',
+        })
+        gagalSinkronisasi.value = ''
       }
     } catch (e: any) {
       console.warn('Gagal memuat dari API farmasi:', e?.message)
-      notifikasi.peringatan('Tidak dapat memuat antrean resep dari server: ' + (e?.message || 'Koneksi terputus'))
+      gagalSinkronisasi.value = e?.message || 'Koneksi terputus'
+      if (!silent) {
+        notifikasi.peringatan('Tidak dapat memuat antrean resep dari server: ' + gagalSinkronisasi.value)
+      }
     } finally {
-      loadingPermintaan.value = false
+      if (!silent && urutan === urutanMuatDaftar) loadingPermintaan.value = false
     }
   }
 
@@ -126,7 +425,23 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
     })
   })
 
+  function terapkanDetailPermintaan(res: DetailPermintaanResepDto) {
+    kodeDepoStok.value = res.kode_depo || ''
+    depoStok.value = res.nama_depo || res.kode_depo || 'Informasi depo belum tersedia dari server'
+    permintaanTerpilih.value = res.header
+    sinkronkanBarisPermintaan(res.header)
+    const daftarObat = Array.isArray(res.obat) ? JSON.parse(JSON.stringify(res.obat)) : []
+    obatTelaah.value = daftarObat.map((o: ObatItemDto) => ({
+      ...o,
+      asal_resep: o.asal_resep ?? true,
+      jml_awal: Number(o.jml || 0),
+    }))
+    racikanTelaah.value = res.racikan ? JSON.parse(JSON.stringify(res.racikan)) : []
+    realisasiObatTelaah.value = Array.isArray(res.realisasi_obat) ? JSON.parse(JSON.stringify(res.realisasi_obat)) : []
+  }
+
   async function bukaDetailPermintaan(item: ItemPermintaanResepDto) {
+    const urutan = ++urutanMuatDetail
     depoStok.value = ''
     kodeDepoStok.value = ''
     detailError.value = ''
@@ -138,20 +453,12 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
 
     try {
       const res = await fetchDetailPermintaanResep(item.no_resep, props?.token)
+      if (urutan !== urutanMuatDetail) return
       if (res && res.header) {
-        kodeDepoStok.value = res.kode_depo || ''
-        depoStok.value = res.nama_depo || res.kode_depo || 'Informasi depo belum tersedia dari server'
-        permintaanTerpilih.value = res.header
-        const daftarObat = Array.isArray(res.obat) ? JSON.parse(JSON.stringify(res.obat)) : []
-        obatTelaah.value = daftarObat.map((o: ObatItemDto) => ({
-          ...o,
-          asal_resep: o.asal_resep ?? true,
-          jml_awal: Number(o.jml || 0),
-        }))
-        racikanTelaah.value = res.racikan ? JSON.parse(JSON.stringify(res.racikan)) : []
-        realisasiObatTelaah.value = Array.isArray(res.realisasi_obat) ? JSON.parse(JSON.stringify(res.realisasi_obat)) : []
+        terapkanDetailPermintaan(res)
       }
     } catch (err: any) {
+      if (urutan !== urutanMuatDetail) return
       const msg = err?.message || 'Gagal memuat rincian resep dari server.'
       console.warn('Gagal fetch detail obat dari API:', msg)
       detailError.value = msg
@@ -159,8 +466,67 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
       racikanTelaah.value = []
       realisasiObatTelaah.value = []
     } finally {
-      loadingDetail.value = false
+      if (urutan === urutanMuatDetail) loadingDetail.value = false
     }
+  }
+
+  async function periksaStatusDetailTerbuka() {
+    const terpilih = permintaanTerpilih.value
+    if (!modalDetailPermintaan.value || !terpilih || terpilih.status !== 'Belum Terlayani' || savingValidasi.value) return
+
+    try {
+      const res = await fetchDetailPermintaanResep(terpilih.no_resep, props?.token)
+      if (!modalDetailPermintaan.value || permintaanTerpilih.value?.no_resep !== terpilih.no_resep) return
+      if (!res?.header || res.header.status === terpilih.status) return
+
+      notifikasi.peringatan('Status resep berubah di server. Detail dimuat ulang dalam mode baca.')
+      terapkanDetailPermintaan(res)
+    } catch (err: any) {
+      console.warn('Gagal memeriksa status detail resep:', err?.message)
+    }
+  }
+
+  async function tutupDetailPermintaan() {
+    urutanMuatDetail++
+    modalDetailPermintaan.value = false
+    loadingDetail.value = false
+    resetCariObatPengganti()
+    await muatPermintaanResep({ silent: true, deteksiBaru: true })
+  }
+
+  function bolehPolling() {
+    return tabAktif.value === 'permintaan_resep'
+      && typeof document !== 'undefined'
+      && document.visibilityState === 'visible'
+  }
+
+  function hentikanPolling() {
+    if (timerPolling !== undefined) window.clearTimeout(timerPolling)
+    timerPolling = undefined
+  }
+
+  function jadwalkanPolling(jeda = intervalPolling) {
+    hentikanPolling()
+    if (!bolehPolling()) return
+    timerPolling = window.setTimeout(async () => {
+      if (!pollingBerjalan && !savingValidasi.value && !loadingPermintaan.value) {
+        pollingBerjalan = true
+        sinkronisasiOtomatis.value = true
+        try {
+          await muatPermintaanResep({ silent: true, deteksiBaru: true })
+          await periksaStatusDetailTerbuka()
+        } finally {
+          sinkronisasiOtomatis.value = false
+          pollingBerjalan = false
+        }
+      }
+      jadwalkanPolling()
+    }, jeda)
+  }
+
+  function saatVisibilitasBerubah() {
+    if (bolehPolling()) jadwalkanPolling(0)
+    else hentikanPolling()
   }
 
   // Aksi Telaah Obat
@@ -290,9 +656,7 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
       }, props?.token)
 
       notifikasi.sukses(res?.pesan || 'Resep berhasil divalidasi dan obat telah dicatat!')
-      modalDetailPermintaan.value = false
-      // Refresh daftar permintaan
-      await muatPermintaanResep()
+      await tutupDetailPermintaan()
     } catch (err: any) {
       const msg = err?.message || 'Gagal memvalidasi resep.'
       notifikasi.gagal(msg)
@@ -301,8 +665,23 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
     }
   }
 
-  onMounted(() => {
-    muatPermintaanResep()
+  watch(tabAktif, () => saatVisibilitasBerubah())
+
+  onMounted(async () => {
+    document.addEventListener('visibilitychange', saatVisibilitasBerubah)
+    document.addEventListener('pointerdown', saatInteraksiPertama, { once: true })
+    await muatAudioNotifikasi()
+    await muatPermintaanResep()
+    jadwalkanPolling()
+  })
+
+  onBeforeUnmount(() => {
+    hentikanPolling()
+    document.removeEventListener('visibilitychange', saatVisibilitasBerubah)
+    document.removeEventListener('pointerdown', saatInteraksiPertama)
+    hentikanAudioNotifikasi()
+    if (urlAudioKustom) URL.revokeObjectURL(urlAudioKustom)
+    if (konteksAudio) void konteksAudio.close()
   })
 
   // ==========================================
@@ -561,6 +940,12 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
     savingValidasi,
     modalDetailPermintaan,
     permintaanTerpilih,
+    sinkronisasiOtomatis,
+    terakhirSinkron,
+    gagalSinkronisasi,
+    suaraNotifikasiAktif,
+    namaAudioKustom,
+    menyimpanAudioKustom,
     obatTelaah,
     racikanTelaah,
     realisasiObatTelaah,
@@ -573,6 +958,11 @@ export function useFarmasi(props?: { token?: string; user?: any }) {
     sudahCariObat,
     muatPermintaanResep,
     bukaDetailPermintaan,
+    tutupDetailPermintaan,
+    toggleSuaraNotifikasi,
+    pilihAudioNotifikasi,
+    previewAudioNotifikasi,
+    hapusAudioNotifikasi,
     cariObatPengganti,
     resetCariObatPengganti,
     pilihObatPengganti,

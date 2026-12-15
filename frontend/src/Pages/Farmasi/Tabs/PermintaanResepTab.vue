@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, Eye, ListFilter, Plus, RotateCcw, Search, Trash2, X } from '@lucide/vue'
+import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, Eye, ListFilter, Play, Plus, RefreshCw, RotateCcw, Search, Trash2, Upload, Volume2, VolumeX, X } from '@lucide/vue'
 import Column from 'primevue/column'
 import DataTable from '../../../Components/Ui/DataTable.vue'
 import FormInput from '../../../Components/Ui/FormInput.vue'
@@ -292,7 +292,7 @@ function onModalKeydown(event: KeyboardEvent) {
     return
   }
   if (props.farmasi.modalDetailPermintaan && !props.farmasi.savingValidasi) {
-    props.farmasi.modalDetailPermintaan = false
+    void props.farmasi.tutupDetailPermintaan()
   }
 }
 
@@ -417,9 +417,64 @@ const opsiPelayanan = [
       </button>
     </form>
 
-    <p class="service-table-hint">
-      Pilih nama atau baris pasien untuk membuka telaah resep. Geser tabel untuk melihat kolom lainnya.
-    </p>
+    <div class="service-table-toolbar">
+      <p class="service-table-hint">
+        Pilih nama atau baris pasien untuk membuka telaah resep. Geser tabel untuk melihat kolom lainnya.
+      </p>
+      <div class="service-live-status" aria-live="polite">
+        <span :class="{ 'is-error': farmasi.gagalSinkronisasi }">
+          <RefreshCw :size="13" :class="{ spinning: farmasi.sinkronisasiOtomatis }" />
+          <template v-if="farmasi.gagalSinkronisasi">Sinkronisasi terganggu</template>
+          <template v-else-if="farmasi.sinkronisasiOtomatis">Memeriksa resep baru...</template>
+          <template v-else>Terakhir sinkron {{ farmasi.terakhirSinkron || '-' }}</template>
+        </span>
+        <div class="service-audio-controls">
+          <button
+            type="button"
+            class="service-sound-toggle"
+            :class="{ active: farmasi.suaraNotifikasiAktif }"
+            :aria-pressed="farmasi.suaraNotifikasiAktif"
+            @click="farmasi.toggleSuaraNotifikasi"
+          >
+            <Volume2 v-if="farmasi.suaraNotifikasiAktif" :size="14" />
+            <VolumeX v-else :size="14" />
+            Suara {{ farmasi.suaraNotifikasiAktif ? 'aktif' : 'nonaktif' }}
+          </button>
+          <label
+            class="service-audio-button service-audio-upload"
+            :title="farmasi.namaAudioKustom || 'Pilih audio notifikasi lokal'"
+          >
+            <Upload :size="14" />
+            <span>{{ farmasi.menyimpanAudioKustom ? 'Menyimpan...' : (farmasi.namaAudioKustom || 'Pilih audio') }}</span>
+            <input
+              type="file"
+              accept="audio/mpeg,audio/wav,audio/mp4,audio/aac,.mp3,.wav,.m4a,.aac"
+              :disabled="farmasi.menyimpanAudioKustom"
+              @change="farmasi.pilihAudioNotifikasi"
+            />
+          </label>
+          <button
+            type="button"
+            class="service-audio-button"
+            title="Dengarkan suara notifikasi"
+            @click="farmasi.previewAudioNotifikasi"
+          >
+            <Play :size="14" />
+            Dengarkan
+          </button>
+          <button
+            v-if="farmasi.namaAudioKustom"
+            type="button"
+            class="service-audio-button"
+            title="Hapus audio lokal dan gunakan alarm default"
+            @click="farmasi.hapusAudioNotifikasi"
+          >
+            <RotateCcw :size="14" />
+            Default
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- Data Table Identik dengan Rawat Jalan -->
     <DataTable
@@ -528,7 +583,7 @@ const opsiPelayanan = [
     <div
       v-if="farmasi.modalDetailPermintaan"
       class="farmasi-modal-backdrop"
-      @click.self="!farmasi.savingValidasi && (farmasi.modalDetailPermintaan = false)"
+      @click.self="!farmasi.savingValidasi && farmasi.tutupDetailPermintaan()"
     >
       <div
         class="farmasi-modal-box farmasi-modal-resep"
@@ -562,7 +617,7 @@ const opsiPelayanan = [
             class="telaah-close-btn"
             aria-label="Tutup modal telaah resep"
             :disabled="farmasi.savingValidasi"
-            @click="farmasi.modalDetailPermintaan = false"
+            @click="farmasi.tutupDetailPermintaan"
           >
             <X :size="16" />
           </button>
@@ -990,7 +1045,7 @@ const opsiPelayanan = [
               type="button"
               class="telaah-btn-secondary"
               :disabled="farmasi.savingValidasi"
-              @click="farmasi.modalDetailPermintaan = false"
+              @click="farmasi.tutupDetailPermintaan"
             >
               Tutup
             </button>

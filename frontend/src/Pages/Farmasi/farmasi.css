@@ -199,6 +199,94 @@
   cursor: not-allowed;
 }
 
+.service-table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.service-table-toolbar .service-table-hint {
+  margin: 0;
+}
+
+.service-live-status,
+.service-live-status > span,
+.service-sound-toggle,
+.service-audio-controls,
+.service-audio-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.service-live-status {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.service-live-status > span.is-error {
+  color: #dc2626;
+}
+
+.service-audio-controls {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.service-sound-toggle,
+.service-audio-button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.service-audio-button {
+  max-width: 190px;
+  justify-content: center;
+}
+
+.service-audio-button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.service-audio-upload input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.service-audio-upload:has(input:disabled) {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.service-sound-toggle.active {
+  border-color: color-mix(in srgb, #0d9488 45%, var(--line));
+  color: #0d9488;
+  background: color-mix(in srgb, #0d9488 9%, var(--surface));
+}
+
+.service-live-status .spinning {
+  animation: farmasi-spin 0.9s linear infinite;
+}
+
+@keyframes farmasi-spin {
+  to { transform: rotate(360deg); }
+}
+
 /* Status Badges */
 .farmasi-module .patient-status,
 .farmasi-module .patient-list-table .patient-status {
@@ -486,6 +574,20 @@
 }
 
 @media (max-width: 600px) {
+  .service-table-toolbar,
+  .service-live-status {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .service-live-status {
+    width: 100%;
+  }
+
+  .service-audio-controls {
+    justify-content: flex-start;
+  }
+
   .farmasi-modal-resep .farmasi-modal-header,
   .farmasi-modal-resep .farmasi-modal-body,
   .farmasi-modal-resep .farmasi-modal-footer {
