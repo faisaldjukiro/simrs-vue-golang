@@ -1,6 +1,6 @@
 # Project lama hanya untuk referensi lokal dan tidak boleh di-push.
-
-
+simrs-lama/khanza-rsas
+simrs-lama/*
 # Environment dan rahasia lokal.
 .env
 .env.*

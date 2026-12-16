@@ -52,6 +52,14 @@ export function useEdukasiPasien(props: PropsEdukasi) {
     if (terkunci.value) return
     isianLainnya[bidang.key] = nilai === '__lainnya__'
     form[bidang.key] = nilai === '__lainnya__' ? '' : nilai
+    if (bidang.key === 'penerima') {
+      const namaPasien = props.patient.nm_pasien?.trim() || ''
+      if (nilai === 'Pasien' && namaPasien) {
+        form.nama_penerima = namaPasien
+      } else if (nilai !== 'Pasien' && namaPasien && form.nama_penerima?.trim() === namaPasien) {
+        form.nama_penerima = ''
+      }
+    }
   }
   const materiTerpilih = computed(() => (form.materi || '').split('\n').map(v => v.trim()).filter(Boolean))
   function pilihMateri(materi: string, dipilih: boolean) {
@@ -244,6 +252,9 @@ export function useEdukasiPasien(props: PropsEdukasi) {
     petugas.value = { kode: row.data.nip, nama: row.nama_petugas }
     ruangan.value = { kode: row.data.kd_ruangan, nama: row.nama_ruangan }
     bukti.muatJenis()
+    if (form.penerima?.trim().toLowerCase() === 'pasien' && !form.nama_penerima?.trim() && props.patient.nm_pasien?.trim()) {
+      form.nama_penerima = props.patient.nm_pasien.trim()
+    }
     mengisiForm = false
   }
 
@@ -257,6 +268,18 @@ export function useEdukasiPasien(props: PropsEdukasi) {
     if (!hapus && (!petugas.value.kode || !form.tgl_perawatan || !form.jam_rawat)) {
       errorSimpan.value = 'Lengkapi tanggal, jam, dan petugas.'
       return
+    }
+    if (!hapus) {
+      const penerima = form.penerima?.trim() || ''
+      const namaPasien = props.patient.nm_pasien?.trim() || ''
+      if (penerima.toLowerCase() === 'pasien') {
+        if (!form.nama_penerima?.trim() && namaPasien) {
+          form.nama_penerima = namaPasien
+        }
+      } else if (penerima && !form.nama_penerima?.trim()) {
+        errorSimpan.value = 'Nama Penerima Edukasi wajib diisi jika penerima selain Pasien.'
+        return
+      }
     }
     if (!hapus) {
       const jam = (nilai: string) => nilai.length === 5 ? nilai + ':00' : nilai
