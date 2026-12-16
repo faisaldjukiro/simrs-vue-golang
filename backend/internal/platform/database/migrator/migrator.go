@@ -126,9 +126,16 @@ func (m *Migrator) Fresh(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		applied, err := m.appliedVersions(ctx)
+		if err != nil {
+			return err
+		}
 
 		for index := len(migrations) - 1; index >= 0; index-- {
 			migration := migrations[index]
+			if !applied[migration.Version] {
+				continue
+			}
 			if migration.DownPath == "" {
 				return fmt.Errorf("migration %d tidak memiliki file down", migration.Version)
 			}

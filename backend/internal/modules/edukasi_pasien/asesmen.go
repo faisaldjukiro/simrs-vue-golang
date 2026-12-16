@@ -14,6 +14,10 @@ func validasiAsesmen(in *Input, fotoBaru map[string]bool) error {
 	if adaFoto && adaParaf {
 		return fmt.Errorf("%w: pilih dua paraf atau dua foto, tidak boleh bersamaan", ErrValidasi)
 	}
+	penerima := strings.TrimSpace(in.Data["penerima"])
+	if penerima != "" && !strings.EqualFold(penerima, "Pasien") && strings.TrimSpace(in.Data["nama_penerima"]) == "" {
+		return fmt.Errorf("%w: nama penerima edukasi wajib diisi jika penerima selain Pasien", ErrValidasi)
+	}
 	if in.Data["status_verifikasi"] == "Terverifikasi" {
 		if adaFoto && (!fotoPetugas || !fotoPenerima) {
 			return fmt.Errorf("%w: lengkapi foto petugas dan penerima edukasi", ErrValidasi)

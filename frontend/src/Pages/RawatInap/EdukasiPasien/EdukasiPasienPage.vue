@@ -49,6 +49,10 @@ const {
       </header>
       <form v-show="formVisible" id="edukasi-form" class="clinical-form" @submit.prevent="mutasi()">
         <fieldset class="form-compact" :disabled="saving">
+          <p class="edukasi-petunjuk">
+            Kolom bertanda <span style="color: #dc2626; font-weight: 700;">*</span> wajib diisi. Beberapa kolom otomatis menjadi wajib saat
+            <strong>Status Verifikasi = Terverifikasi</strong> atau <strong>Penerima selain Pasien</strong>.
+          </p>
           <h4 class="edukasi-subjudul">Pelaksanaan Edukasi</h4>
           <div class="edukasi-identitas-grid">
             <FormInput v-model="form.tgl_perawatan" label="Tanggal Edukasi" type="date" required :disabled="terkunci" />
@@ -64,10 +68,11 @@ const {
               required :disabled="terkunci" />
             <div v-for="bidang in pilihanPelaksanaan" :key="bidang.key" class="edukasi-pilihan-bidang">
               <FormInput :model-value="nilaiPilihan(bidang)" :label="bidang.label" jenis="select"
-                :options="pilihanBidang(bidang)" :disabled="terkunci"
+                :options="pilihanBidang(bidang)" :required="terverifikasi && bidang.key === 'penerima'" :disabled="terkunci"
                 @update:model-value="pilihBidang(bidang, $event)" />
               <FormInput v-if="nilaiPilihan(bidang) === '__lainnya__'" v-model="form[bidang.key]"
-                :label="bidang.label + ' Lainnya'" :maxlength="bidang.maxlength" :disabled="terkunci" />
+                :label="bidang.label + ' Lainnya'" :maxlength="bidang.maxlength"
+                :required="terverifikasi && bidang.key === 'penerima'" :disabled="terkunci" />
             </div>
           </div>
           <fieldset class="edukasi-pilihan-materi" :disabled="terkunci">
@@ -84,7 +89,7 @@ const {
           </fieldset>
           <div class="edukasi-materi-grid">
             <FormInput v-model="form.materi" label="Materi Edukasi" jenis="textarea" :rows="5" :maxlength="65535"
-              :disabled="terkunci" />
+              :required="terverifikasi" :disabled="terkunci" />
             <FormInput v-model="form.keterangan" label="Keterangan" jenis="textarea" :rows="5" :maxlength="255"
               :disabled="terkunci" />
           </div>
@@ -95,11 +100,11 @@ const {
             <div class="edukasi-identitas-grid">
               <div v-for="bidang in bidangAsesmen" :key="bidang.key" class="edukasi-pilihan-bidang">
                 <FormInput :model-value="nilaiPilihan(bidang)" :label="bidang.label" jenis="select"
-                  :options="pilihanBidang(bidang)" :disabled="terkunci"
+                  :options="pilihanBidang(bidang)" :required="terverifikasi" :disabled="terkunci"
                   @update:model-value="pilihBidang(bidang, $event)" />
                 <FormInput v-if="nilaiPilihan(bidang) === '__lainnya__'" v-model="form[bidang.key]"
                   :label="bidang.label + ' Lainnya'" :jenis="bidang.jenis || 'input'" :rows="3"
-                  :maxlength="bidang.maxlength" :disabled="terkunci" />
+                  :maxlength="bidang.maxlength" :required="terverifikasi" :disabled="terkunci" />
               </div>
             </div>
           </section>
@@ -139,9 +144,11 @@ const {
               disimpan.</p>
             <p v-if="buktiGanda" class="patient-error" role="alert">Catatan ini memuat paraf dan foto. Pilih satu jenis
               bukti sebelum menyimpan atau mencetak ulang.</p>
-            <FormInput v-if="jenisBukti" v-model="form.nama_penerima" label="Nama Penerima Edukasi" :maxlength="100"
-              :required="terverifikasi" :disabled="terkunci || !namaPenerimaTersedia"
-              hint="Nama pasien atau keluarga yang menerima edukasi." />
+            <FormInput v-if="jenisBukti || (form.penerima && form.penerima !== 'Pasien')" v-model="form.nama_penerima"
+              label="Nama Penerima Edukasi" :maxlength="100"
+              :required="terverifikasi || (!!form.penerima?.trim() && form.penerima.trim() !== 'Pasien')"
+              :disabled="terkunci || !namaPenerimaTersedia"
+              hint="Otomatis terisi nama pasien jika penerima Pasien; wajib diisi jika penerima selain Pasien." />
             <div v-if="jenisBukti === 'foto'" class="edukasi-foto">
               <p v-if="!loading && !error && (!fotoPenerimaTersedia || !namaPenerimaTersedia)" class="patient-error"
                 role="alert">
