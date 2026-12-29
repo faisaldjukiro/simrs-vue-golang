@@ -27,19 +27,36 @@ func (h *Handler) Register(group *gin.RouterGroup) {
 	group.GET("", h.DaftarPasien)
 	group.GET("/diagnosa", h.AmbilDiagnosa)
 	group.GET("/prosedur", h.AmbilProsedur)
+	group.GET("/coding-klaim", h.AmbilCodingKlaim)
 	group.GET("/cari-diagnosa", h.CariDiagnosa)
 	group.GET("/cari-prosedur", h.CariProsedur)
 	group.POST("/proses", h.Proses)
 }
 
+func (h *Handler) AmbilCodingKlaim(c *gin.Context) {
+	noSEP := strings.TrimSpace(c.Query("no_sep"))
+	if noSEP == "" {
+		httpresponse.Error(c, http.StatusBadRequest, "NO_SEP_REQUIRED", "Nomor SEP wajib diisi")
+		return
+	}
+
+	data, err := h.repositori.AmbilCodingKlaim(c.Request.Context(), noSEP)
+	if err != nil {
+		httpresponse.Error(c, http.StatusServiceUnavailable, "IDRG_CODING_KLAIM_UNAVAILABLE", "Coding klaim tersimpan tidak dapat dibaca")
+		return
+	}
+	httpresponse.Success(c, http.StatusOK, data)
+}
+
 func (h *Handler) DaftarPasien(c *gin.Context) {
 	tanggal := tanggalQuery(c, "tanggal", time.Now().Format("2006-01-02"))
 	filter := idrg.FilterPasien{
-		Tanggal:    tanggal,
-		JenisRawat: c.DefaultQuery("jenis_rawat", "ranap"),
-		Pencarian:  c.Query("cari"),
-		Halaman:    angkaQuery(c, "page", 1),
-		Batas:      angkaQuery(c, "limit", 50),
+		Tanggal:     tanggal,
+		JenisRawat:  c.DefaultQuery("jenis_rawat", "ranap"),
+		StatusBayar: c.DefaultQuery("status_bayar", "sudah_bayar"),
+		Pencarian:   c.Query("cari"),
+		Halaman:     angkaQuery(c, "page", 1),
+		Batas:       angkaQuery(c, "limit", 50),
 	}
 
 	data, err := h.repositori.DaftarPasien(c.Request.Context(), filter)

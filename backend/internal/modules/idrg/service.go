@@ -28,6 +28,8 @@ var (
 	ErrAksiBelumSiap    = errors.New("aksi idrg belum siap")
 )
 
+type kunciKonteksNoRawat struct{}
+
 type Layanan struct {
 	repositori *Repositori
 	config     config.EKlaim
@@ -90,8 +92,20 @@ func (l *Layanan) Proses(ctx context.Context, input InputProses) (HasilProses, e
 	if input.Aksi == "" || input.NoRawat == "" {
 		return HasilProses{}, fmt.Errorf("%w: aksi dan nomor rawat wajib diisi", ErrInputTidakValid)
 	}
+	if input.Aksi == "search_diagnosis_idrg" || input.Aksi == "search_procedures_idrg" {
+		keyword := nilaiKlaim(input, "keyword")
+		if input.Aksi == "search_diagnosis_idrg" {
+			hasil, err := l.repositori.CariDiagnosa(ctx, keyword)
+			return hasilProsesTunggal(input, "Pencarian diagnosa IDRG selesai.", input.Aksi, responseDariCoding(hasil)), err
+		}
+		hasil, err := l.repositori.CariProsedur(ctx, keyword)
+		return hasilProsesTunggal(input, "Pencarian prosedur IDRG selesai.", input.Aksi, responseDariCoding(hasil)), err
+	}
 	if !l.config.WSEnabled() {
 		return HasilProses{}, ErrEKlaimBelumAktif
+	}
+	if err := l.config.ValidasiTarget(); err != nil {
+		return HasilProses{}, fmt.Errorf("%w: %s", ErrInputTidakValid, err)
 	}
 
 	nomorSEP, err := l.nomorSEP(ctx, input)
@@ -102,6 +116,18 @@ func (l *Layanan) Proses(ctx context.Context, input InputProses) (HasilProses, e
 		return HasilProses{}, fmt.Errorf("%w: nomor SEP tidak ditemukan untuk proses E-Klaim", ErrInputTidakValid)
 	}
 	input.NoSEP = nomorSEP
+	ctx = context.WithValue(ctx, kunciKonteksNoRawat{}, input.NoRawat)
+	if err := l.validasiAksi(ctx, input); err != nil {
+		return HasilProses{}, err
+	}
+	if map[string]bool{
+		"grouping_idrg": true, "grouping_idrg_stage_1": true, "grouping_idrg_stage_2": true,
+		"grouping_inacbg": true, "grouping_inacbg_stage_2": true,
+	}[input.Aksi] {
+		if err := l.repositori.ValidasiBillingGrouping(ctx, input.NoRawat); err != nil {
+			return HasilProses{}, fmt.Errorf("%w: %v. Grouping tidak dapat dijalankan", ErrInputTidakValid, err)
+		}
+	}
 
 	switch input.Aksi {
 	case "buat_klaim_baru":
@@ -128,13 +154,6 @@ func (l *Layanan) Proses(ctx context.Context, input InputProses) (HasilProses, e
 		}
 		hasil, err := l.panggilMetodeWS(ctx, "search_diagnosis", "", map[string]any{"keyword": keyword}, nil)
 		return hasilProsesTunggal(input, "Pencarian diagnosa selesai.", "search_diagnosis", hasil), err
-	case "search_diagnosis_idrg":
-		var keyword string
-		if val, ok := input.Klaim["keyword"].(string); ok {
-			keyword = val
-		}
-		hasil, err := l.panggilMetodeWS(ctx, "search_diagnosis_inagrouper", "", map[string]any{"keyword": keyword}, nil)
-		return hasilProsesTunggal(input, "Pencarian diagnosa IDRG selesai.", "search_diagnosis_inagrouper", hasil), err
 	case "search_procedures":
 		var keyword string
 		if val, ok := input.Klaim["keyword"].(string); ok {
@@ -142,13 +161,6 @@ func (l *Layanan) Proses(ctx context.Context, input InputProses) (HasilProses, e
 		}
 		hasil, err := l.panggilMetodeWS(ctx, "search_procedures", "", map[string]any{"keyword": keyword}, nil)
 		return hasilProsesTunggal(input, "Pencarian prosedur selesai.", "search_procedures", hasil), err
-	case "search_procedures_idrg":
-		var keyword string
-		if val, ok := input.Klaim["keyword"].(string); ok {
-			keyword = val
-		}
-		hasil, err := l.panggilMetodeWS(ctx, "search_procedures_inagrouper", "", map[string]any{"keyword": keyword}, nil)
-		return hasilProsesTunggal(input, "Pencarian prosedur IDRG selesai.", "search_procedures_inagrouper", hasil), err
 	case "grouping_idrg":
 		return l.groupingIDRGLengkap(ctx, input)
 	case "grouping_idrg_stage_1":
@@ -156,12 +168,18 @@ func (l *Layanan) Proses(ctx context.Context, input InputProses) (HasilProses, e
 	case "grouping_idrg_stage_2":
 		return l.groupingIDRGStage2(ctx, input)
 	case "final_idrg":
+		if err := l.repositori.ValidasiTopupIDRGFinal(ctx, input.NoSEP); err != nil {
+			return HasilProses{}, fmt.Errorf("%w: %v", ErrInputTidakValid, err)
+		}
 		hasil, err := l.panggilMetodeWS(ctx, "idrg_grouper_final", input.NoSEP, nil, nil)
 		return hasilProsesTunggal(input, "Final IDRG selesai diproses.", "final_idrg", hasil), err
 	case "reedit_idrg":
 		hasil, err := l.panggilMetodeWS(ctx, "idrg_grouper_reedit", input.NoSEP, nil, nil)
 		return hasilProsesTunggal(input, "Re-edit IDRG selesai diproses.", "reedit_idrg", hasil), err
 	case "idrg_ke_inacbg":
+		if err := l.repositori.ValidasiTopupIDRGFinal(ctx, input.NoSEP); err != nil {
+			return HasilProses{}, fmt.Errorf("%w: %v", ErrInputTidakValid, err)
+		}
 		hasil, err := l.panggilMetodeWS(ctx, "idrg_to_inacbg_import", input.NoSEP, nil, nil)
 		return hasilProsesTunggal(input, "Import IDRG ke INA-CBG selesai diproses.", "idrg_ke_inacbg", hasil), err
 	case "inacbg_diagnosa_get":
@@ -175,8 +193,19 @@ func (l *Layanan) Proses(ctx context.Context, input InputProses) (HasilProses, e
 	case "grouping_inacbg_stage_2":
 		return l.groupingINACBGStage2(ctx, input)
 	case "final_inacbg":
+		if err := l.repositori.ValidasiCodingFinalINACBG(ctx, input.NoRawat, input.NoSEP); err != nil {
+			return HasilProses{}, fmt.Errorf("%w: coding final INA-CBG tidak dapat disinkronkan ke SIMRS: %v", ErrInputTidakValid, err)
+		}
 		hasil, err := l.panggilMetodeWS(ctx, "inacbg_grouper_final", input.NoSEP, nil, nil)
-		return hasilProsesTunggal(input, "Final INA-CBG selesai diproses.", "final_inacbg", hasil), err
+		proses := hasilProsesTunggal(input, "Final INA-CBG selesai diproses.", "final_inacbg", hasil)
+		if err != nil || !hasil.Sukses {
+			return proses, err
+		}
+		if err := l.repositori.SinkronkanCodingFinalINACBG(ctx, input.NoRawat, input.NoSEP); err != nil {
+			return proses, fmt.Errorf("Final INA-CBG berhasil di E-Klaim, tetapi sinkronisasi diagnosa/prosedur ke SIMRS gagal: %w", err)
+		}
+		proses.Pesan = "Final INA-CBG berhasil dan coding pasien telah disinkronkan."
+		return proses, nil
 	case "reedit_inacbg":
 		hasil, err := l.panggilMetodeWS(ctx, "inacbg_grouper_reedit", input.NoSEP, nil, nil)
 		return hasilProsesTunggal(input, "Re-edit INA-CBG selesai diproses.", "reedit_inacbg", hasil), err
@@ -220,11 +249,18 @@ func (l *Layanan) buatKlaimBaru(ctx context.Context, input InputProses) (HasilPr
 			"gender":      genderEklaim(nilaiPasien(input, "jk")),
 		},
 	})
+	if err == nil && hasil.Sukses {
+		err = l.repositori.SimpanIdentitasKlaim(ctx, input.NoRawat, input.NoSEP)
+	}
 	return hasilProsesTunggal(input, "New Claim selesai diproses.", "new_claim", hasil), err
 }
 
 func (l *Layanan) aturDataKlaim(ctx context.Context, input InputProses) (HasilProses, error) {
 	coderNIK, err := l.coderNIK(ctx, input)
+	if err != nil {
+		return HasilProses{}, err
+	}
+	tarifSIMRS, err := l.validasiTarifSIMRS(ctx, input)
 	if err != nil {
 		return HasilProses{}, err
 	}
@@ -260,6 +296,10 @@ func (l *Layanan) aturDataKlaim(ctx context.Context, input InputProses) (HasilPr
 		upgradePayor = fallbackString(nilaiKlaim(input, "upgrade_class_payor"), "peserta")
 		addPaymentPct = fallbackString(nilaiKlaim(input, "add_payment_pct"), "0")
 	}
+	kantongDarah := nilaiIntKlaim(input, "kantong_darah", 0)
+	if kantongDarah < 0 {
+		return HasilProses{}, fmt.Errorf("%w: jumlah kantong darah tidak boleh negatif", ErrInputTidakValid)
+	}
 
 	payload := map[string]any{
 		"nomor_kartu":     nilaiPasien(input, "no_kartu"),
@@ -287,9 +327,9 @@ func (l *Layanan) aturDataKlaim(ctx context.Context, input InputProses) (HasilPr
 		"sistole":             nilaiIntKlaim(input, "sistole", 110),
 		"diastole":            nilaiIntKlaim(input, "diastole", 60),
 		"discharge_status":    fallbackString(nilaiKlaim(input, "discharge_status"), "1"),
-		"tarif_rs":            tarifRSPasien(input),
+		"tarif_rs":            tarifSIMRS,
 		"nomor_kartu_t":       fallbackString(nilaiKlaim(input, "nomor_kartu_t"), "kartu_jkn"),
-		"kantong_darah":       nilaiIntKlaim(input, "kantong_darah", 0),
+		"kantong_darah":       kantongDarah,
 		"alteplase_ind":       nilaiIntKlaim(input, "alteplase_ind", 0),
 		"tarif_poli_eks":      fallbackString(nilaiKlaim(input, "tarif_poli_eks"), "0"),
 		"nama_dokter":         fallbackString(nilaiKlaim(input, "nama_dokter"), fallbackString(nilaiPasien(input, "nm_dokter"), "-")),
@@ -299,15 +339,40 @@ func (l *Layanan) aturDataKlaim(ctx context.Context, input InputProses) (HasilPr
 		"cob_cd":              nilaiIntKlaim(input, "cob_cd", 0),
 		"coder_nik":           coderNIK,
 	}
+	_, dializerDiisi := input.Klaim["dializer_single_use"]
+	if nilaiBoolKlaim(input, "pasien_hd") || dializerDiisi {
+		dializer := fallbackString(nilaiKlaim(input, "dializer_single_use"), "1")
+		if dializer != "0" && dializer != "1" {
+			return HasilProses{}, fmt.Errorf("%w: pilihan dializer harus Single Use atau Reuse", ErrInputTidakValid)
+		}
+		payload["dializer_single_use"] = dializer
+	}
 
 	if apgar, ok := input.Klaim["apgar"]; ok && apgar != nil {
-		payload["apgar"] = apgar
+		apgarValid, err := validasiApgar(apgar)
+		if err != nil {
+			return HasilProses{}, fmt.Errorf("%w: %v", ErrInputTidakValid, err)
+		}
+		payload["apgar"] = apgarValid
 	}
 	if persalinan, ok := input.Klaim["persalinan"]; ok && persalinan != nil {
-		payload["persalinan"] = persalinan
+		persalinanValid, err := validasiPersalinan(persalinan)
+		if err != nil {
+			return HasilProses{}, fmt.Errorf("%w: %v", ErrInputTidakValid, err)
+		}
+		payload["persalinan"] = persalinanValid
 	}
 
 	hasil, err := l.panggilMetodeWS(ctx, "set_claim_data", input.NoSEP, payload, nil)
+	if err == nil && hasil.Sukses {
+		tersimpan, getErr := l.panggilMetodeWS(ctx, "get_claim_data", input.NoSEP, nil, nil)
+		if getErr != nil {
+			return HasilProses{}, fmt.Errorf("Set Data Klaim berhasil, tetapi rekonsiliasi tarif gagal: %w", getErr)
+		}
+		if err := verifikasiTarifEClaim(tersimpan, tarifSIMRS); err != nil {
+			return HasilProses{}, fmt.Errorf("Set Data Klaim berhasil, tetapi rekonsiliasi tarif gagal: %w", err)
+		}
+	}
 	return hasilProsesTunggal(input, "Set Data Klaim selesai diproses.", "set_claim_data", hasil), err
 }
 
@@ -339,14 +404,15 @@ func (l *Layanan) groupingIDRGLengkap(ctx context.Context, input InputProses) (H
 		return hasilProsesTahapan(input, "Grouping IDRG Tahap 1 gagal diproses.", tahapan), nil
 	}
 
-	topupCodes := strings.TrimSpace(nilaiKlaim(input, "topup_codes"))
-	if topupCodes == "" {
-		topupCodes = strings.Join(kodeTopupIDRG(hasilGrouping.Hasil), "#")
-	}
-	if topupCodes == "" {
+	opsiTopup := kodeTopupIDRG(hasilGrouping.Hasil)
+	if len(opsiTopup) == 0 {
 		// Tahap 2 hanya berlaku ketika Tahap 1 mengembalikan topup_options.
 		// Memaksakan nilai "#" membuat E-Klaim menjawab "Kasus tidak ada topup".
 		return hasilProsesTahapan(input, "Grouping IDRG selesai diproses tanpa top-up.", tahapan), nil
+	}
+	topupCodes := strings.TrimSpace(nilaiKlaim(input, "topup_codes"))
+	if topupCodes == "" {
+		return hasilProsesTahapan(input, "Grouping IDRG Tahap 1 selesai. Pilih kode top-up yang sesuai untuk melanjutkan Tahap 2.", tahapan), nil
 	}
 	hasilGrouping2, err := l.panggilGroupingWS(ctx, "idrg", "2", input.NoSEP, map[string]any{
 		"topup_codes": topupCodes,
@@ -429,6 +495,9 @@ func (l *Layanan) setDiagnosaIDRG(ctx context.Context, input InputProses) (Hasil
 		}
 		diagPayload = stringDiagnosa(diagnosa)
 	}
+	if err := l.validasiCodingIDRG(ctx, diagPayload, ""); err != nil {
+		return HasilProses{}, err
+	}
 
 	hasilDiagnosa, err := l.panggilMetodeWS(ctx, "idrg_diagnosa_set", input.NoSEP, map[string]any{
 		"diagnosa": diagPayload,
@@ -449,6 +518,10 @@ func (l *Layanan) setProsedurIDRG(ctx context.Context, input InputProses) (Hasil
 			for _, p := range ps {
 				if pm, ok := p.(map[string]any); ok {
 					if code, ok := pm["kd_prosedur"].(string); ok && code != "" {
+						jumlah := intDariAny(pm["multiplicity"], intDariAny(pm["jumlah"], 1))
+						if jumlah > 1 {
+							code += "+" + strconv.Itoa(jumlah)
+						}
 						codes = append(codes, strings.ToUpper(strings.TrimSpace(code)))
 					}
 				}
@@ -463,6 +536,13 @@ func (l *Layanan) setProsedurIDRG(ctx context.Context, input InputProses) (Hasil
 			return HasilProses{}, err
 		}
 		procPayload = stringProsedur(ambilDaftarProsedur(prosedurHasil))
+	}
+	if procPayload != "" {
+		if err := l.validasiProsedurIDRG(ctx, procPayload); err != nil {
+			return HasilProses{}, err
+		}
+	} else {
+		procPayload = "#"
 	}
 
 	hasilProsedur, err := l.panggilMetodeWS(ctx, "idrg_procedure_set", input.NoSEP, map[string]any{
@@ -683,7 +763,8 @@ func (l *Layanan) panggilWS(ctx context.Context, payload map[string]any) (Respon
 		return ResponseEClaim{}, err
 	}
 
-	var response *http.Response
+	var hasil ResponseEClaim
+	var body map[string]any
 	var lastErr error
 	for percobaan := 0; percobaan <= l.config.Retry; percobaan++ {
 		request, err := http.NewRequestWithContext(ctx, http.MethodPost, l.config.WSURL, strings.NewReader(terenkripsi))
@@ -692,26 +773,70 @@ func (l *Layanan) panggilWS(ctx context.Context, payload map[string]any) (Respon
 		}
 		request.Header.Set("Content-Type", "application/json")
 
-		response, lastErr = l.client.Do(request)
-		if lastErr == nil {
-			break
+		response, err := l.client.Do(request)
+		if err != nil {
+			lastErr = fmt.Errorf("menghubungi WS E-Klaim gagal: %w", err)
+			if response != nil {
+				response.Body.Close()
+			}
+			continue
 		}
+
+		rawResponse, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil {
+			lastErr = fmt.Errorf("membaca respons E-Klaim gagal: %w", err)
+			continue
+		}
+
+		body, err = l.uraiResponseWS(rawResponse)
+		if err != nil {
+			lastErr = fmt.Errorf("respons E-Klaim kosong, terpotong, atau tidak valid: %w", err)
+			continue
+		}
+		hasil = rapikanResponse(body, response.StatusCode)
+		lastErr = nil
+		break
 	}
 	if lastErr != nil {
-		return ResponseEClaim{}, fmt.Errorf("menghubungi WS E-Klaim gagal: %w", lastErr)
-	}
-	defer response.Body.Close()
-
-	rawResponse, err := io.ReadAll(response.Body)
-	if err != nil {
-		return ResponseEClaim{}, fmt.Errorf("membaca response E-Klaim gagal: %w", err)
+		return ResponseEClaim{}, fmt.Errorf("pertukaran data dengan WS E-Klaim gagal setelah %d percobaan: %w", l.config.Retry+1, lastErr)
 	}
 
-	body, err := l.uraiResponseWS(rawResponse)
-	if err != nil {
+	metode := metodePertukaran(payload)
+	noRawat, _ := ctx.Value(kunciKonteksNoRawat{}).(string)
+	noSEP := nomorSEPDariPayload(payload)
+	if err := l.repositori.SimpanPertukaranEKlaim(ctx, noRawat, noSEP, metode, hasil.Sukses, payload, body); err != nil {
 		return ResponseEClaim{}, err
 	}
-	return rapikanResponse(body, response.StatusCode), nil
+	return hasil, nil
+}
+
+func metodePertukaran(payload map[string]any) string {
+	metadata := mapDariAny(payload["metadata"])
+	metode := nilaiString(metadata, "method")
+	if metode != "grouper" {
+		return metode
+	}
+	grouper := strings.ToLower(nilaiString(metadata, "grouper"))
+	stage := nilaiString(metadata, "stage")
+	if grouper == "idrg" {
+		return "idrg_grouper"
+	}
+	if grouper == "inacbg" && stage == "2" {
+		return "inacbg_grouper_2"
+	}
+	if grouper == "inacbg" {
+		return "inacbg_grouper"
+	}
+	return ""
+}
+
+func nomorSEPDariPayload(payload map[string]any) string {
+	metadata := mapDariAny(payload["metadata"])
+	if noSEP := nilaiString(metadata, "nomor_sep"); noSEP != "" {
+		return noSEP
+	}
+	return nilaiString(mapDariAny(payload["data"]), "nomor_sep")
 }
 
 func (l *Layanan) enkripsiINA(data []byte) (string, error) {
@@ -1123,6 +1248,19 @@ func intDariAny(value any, fallback int) int {
 
 func hasilProsesTunggal(input InputProses, pesan string, nama string, hasil ResponseEClaim) HasilProses {
 	return hasilProsesTahapan(input, pesan, []TahapanProses{{Nama: nama, Hasil: hasil}})
+}
+
+func responseDariCoding(hasil HasilCoding) ResponseEClaim {
+	return ResponseEClaim{
+		Sukses:   hasil.Sukses,
+		Kode:     hasil.Kode,
+		Status:   hasil.Kode,
+		Pesan:    hasil.Pesan,
+		Metadata: hasil.Metadata,
+		Data:     hasil.Data,
+		Response: hasil.Response,
+		Raw:      map[string]any{"metadata": hasil.Metadata, "data": hasil.Data},
+	}
 }
 
 func hasilProsesTahapan(input InputProses, pesan string, tahapan []TahapanProses) HasilProses {

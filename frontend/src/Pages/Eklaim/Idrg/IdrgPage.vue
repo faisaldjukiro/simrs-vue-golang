@@ -1,10 +1,13 @@
 <script setup lang="ts">
 // @ts-nocheck -- migrasi TypeScript bertahap; kontrak data modul lama belum sepenuhnya bertipe.
-import { ArrowLeft, CheckCircle2, ClipboardList, Database, Edit3, FileSpreadsheet, FileText, Layers, LoaderCircle, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Send } from "@lucide/vue"
+import { nextTick } from "vue"
+import { ArrowLeft, CheckCircle2, ClipboardList, Database, Edit3, FileSpreadsheet, FileText, Layers, LoaderCircle, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send } from "@lucide/vue"
 import Column from "primevue/column"
 import AutoComplete from "primevue/autocomplete"
+import Dialog from "primevue/dialog"
 import DataTable from "../../../Components/Ui/DataTable.vue"
 import DatePicker from "../../../Components/Ui/DatePicker.vue"
+import FormInput from "../../../Components/Ui/FormInput.vue"
 import Select from "../../../Components/Ui/Select.vue"
 import { useIdrg } from "./useIdrg"
 
@@ -12,6 +15,15 @@ const props = defineProps({
   token: { type: String, default: '' },
   user: { type: Object, default: null },
 })
+
+const vAutoFocus = {
+  mounted(element) {
+    nextTick(() => {
+      const input = element.matches?.('input') ? element : element.querySelector?.('input')
+      input?.focus()
+    })
+  },
+}
 
 const {
   loadingDaftar,
@@ -21,6 +33,7 @@ const {
   loadingProses,
   loadingImportInacbg,
   loadingNewClaimOtomatis,
+  loadingPencarian,
   pasienTerpilih,
   menuSidebarAktif,
   tabAktif,
@@ -30,12 +43,22 @@ const {
   diagnosaInacbg,
   prosedurInacbg,
   pilihanSpecialCmg,
+  modalApgar,
+  draftApgar,
+  komponenApgar,
+  opsiSkorApgar,
+  modalPersalinan,
+  draftPersalinan,
+  jumlahDeliveryPersalinan,
+  opsiOnsetKontraksi,
+  opsiDializer,
   daftarPasien,
   paginasi,
   filter,
   formKlaim,
   menuSidebar,
   opsiJenisRawat,
+  opsiStatusBayar,
   opsiKelasRawat,
   opsiKelasPelayanan,
   opsiCaraMasuk,
@@ -48,11 +71,33 @@ const {
   responseIdrgTerakhir,
   responseInacbgTerakhir,
   opsiTopupIdrg,
+  pilihanTopupIdrg,
+  errorTopupIdrg,
+  topupIdrgTerpasang,
+  bisaProsesTopupIdrg,
+  idrgBisaFinal,
+  errorTopupUntuk,
+  totalApgar,
+  apgarLengkap,
+  bukaModalApgar,
+  ubahStatusApgar,
+  batalApgar,
+  simpanApgar,
+  persalinanLengkap,
+  bukaModalPersalinan,
+  ubahStatusPersalinan,
+  batalPersalinan,
+  simpanPersalinan,
+  ubahStatusPasienHD,
   idrgSudahFinal,
   bolehBukaIdrg,
   bolehBukaInacbg,
   idrgBisaEditUlang,
   inacbgSudahFinal,
+  sedangEditGroupingInacbg,
+  inacbgGroupingTerkunci,
+  inacbgHasilGroupingSiap,
+  inacbgBisaFinal,
   klaimSudahTerkirim,
   klaimSudahFinal,
   inacbgBisaEditUlang,
@@ -63,6 +108,9 @@ const {
   opsiSpecialCmgPerKategori,
   adaOpsiSpecialCmg,
   inacbgGroupingGagal,
+  idrgGroupingGagal,
+  idrgGroupingValid,
+  codingIdrgTidakValid,
   terapkanFilter,
   gantiHalaman,
   toggleSidebar,
@@ -71,6 +119,8 @@ const {
   muatCodingPasien,
   hapusDiagnosa,
   hapusProsedur,
+  tambahDiagnosa,
+  tambahProsedur,
   searchHasilDiagnosa,
   activeSubstitusiDiagnosa,
   substitusiKeyword,
@@ -78,6 +128,10 @@ const {
   activeSubstitusiProsedur,
   searchHasilDiagnosaInacbg,
   searchHasilProsedurInacbg,
+  validasiInputDiagnosa,
+  validasiInputProsedur,
+  validasiInputDiagnosaInacbg,
+  validasiInputProsedurInacbg,
   substitusiDiagnosaInacbg,
   substitusiProsedurInacbg,
   activeSubstitusiDiagnosaInacbg,
@@ -88,8 +142,11 @@ const {
   onSearchDiagnosa,
   applySubstitusi,
   setPrimaryDiagnosa,
+  tambahSettingProsedur,
   bukaEditorDiagnosa,
   bukaEditorProsedur,
+  batalEditorDiagnosa,
+  batalEditorProsedur,
   pilihTabDetail,
   muatCodingInacbg,
   importIdrgKeInacbg,
@@ -99,9 +156,14 @@ const {
   terapkanSubstitusiProsedurInacbg,
   hapusDiagnosaInacbg,
   hapusProsedurInacbg,
+  tambahDiagnosaInacbg,
+  tambahProsedurInacbg,
   setPrimaryDiagnosaInacbg,
   bukaEditorDiagnosaInacbg,
   bukaEditorProsedurInacbg,
+  batalEditorDiagnosaInacbg,
+  batalEditorProsedurInacbg,
+  bukaEditGroupingInacbg,
   jalankanProses,
   parseTanggal,
   formatTanggal,
@@ -113,6 +175,8 @@ const {
   kelasStatusKlaim,
   aksiKlaimDaftar,
   kelasAksiKlaimDaftar,
+  tooltipAksiKlaimDaftar,
+  bolehPilihPasien,
   labelTanggalPulang,
   labelJenisRawat,
   labelDiagnosa,
@@ -169,9 +233,13 @@ const {
             <span>Tanggal</span>
             <DatePicker v-model="tanggalFilter" placeholder="Tanggal pasien" :disabled="loadingDaftar" />
           </label>
-          <label>
+          <label class="idrg-filter-rawat">
             <span>Jenis Rawat</span>
             <Select v-model="filter.jenis_rawat" :options="opsiJenisRawat" :disabled="loadingDaftar" />
+          </label>
+          <label class="idrg-filter-bayar">
+            <span>Status Bayar</span>
+            <Select v-model="filter.status_bayar" :options="opsiStatusBayar" :disabled="loadingDaftar" />
           </label>
           <label class="idrg-search">
             <span>Pencarian</span>
@@ -232,8 +300,8 @@ const {
             </Column>
             <Column header="Tanggal">
               <template #body="{ data }">
-                <strong>{{ data.tgl_masuk }}</strong>
-                <span v-if="labelTanggalPulang(data)">Pulang {{ labelTanggalPulang(data) }}</span>
+                <strong class="idrg-patient-date">{{ data.tgl_masuk }}</strong>
+                <span v-if="labelTanggalPulang(data)" class="idrg-patient-date-note">Pulang {{ labelTanggalPulang(data) }}</span>
               </template>
             </Column>
             <Column header="Diagnosa">
@@ -241,10 +309,21 @@ const {
                 <strong>{{ labelDiagnosa(data) }}</strong>
               </template>
             </Column>
+            <Column header="Status Bayar">
+              <template #body="{ data }">
+                <strong>{{ data.status_bayar || 'Belum Bayar' }}</strong>
+                <span v-if="!data.boleh_grouping" :title="data.alasan_tidak_boleh_grouping">{{ data.alasan_tidak_boleh_grouping }}</span>
+              </template>
+            </Column>
             <Column header="Aksi">
               <template #body="{ data }">
-                <div class="idrg-action-cell">
-                  <button class="table-action-button" :class="kelasAksiKlaimDaftar(data)" type="button" @click="pilihPasien(data)">
+                <div
+                  class="idrg-action-cell"
+                  :data-tooltip="tooltipAksiKlaimDaftar(data)"
+                  :aria-label="tooltipAksiKlaimDaftar(data)"
+                  :tabindex="bolehPilihPasien(data) ? -1 : 0"
+                >
+                  <button class="table-action-button" :class="kelasAksiKlaimDaftar(data)" type="button" :disabled="!bolehPilihPasien(data)" @click="pilihPasien(data)">
                     <Database :size="13" />
                     {{ aksiKlaimDaftar(data) }}
                   </button>
@@ -276,7 +355,7 @@ const {
                 <RefreshCw v-else :size="15" />
                 Cek Status
               </button>
-              <button type="button" :disabled="!pasienTerpilih.no_sep || !klaimSudahFinal || Boolean(loadingProses)" :title="klaimSudahFinal ? '' : 'Final Klaim harus berhasil terlebih dahulu'" @click="jalankanProses('cetak_klaim')">
+              <button v-if="klaimSudahFinal" type="button" :disabled="!pasienTerpilih.no_sep || Boolean(loadingProses)" @click="jalankanProses('cetak_klaim')">
                 <LoaderCircle v-if="loadingProses === 'cetak_klaim'" class="spin" :size="15" />
                 <FileText v-else :size="15" />
                 Cetak
@@ -291,6 +370,7 @@ const {
           </nav>
 
           <section v-if="tabAktif === 'data-pasien'" class="idrg-detail-content">
+            <fieldset class="idrg-claim-lock" :disabled="idrgSudahFinal">
             <article class="idrg-claim-sheet">
               <div class="claim-summary-grid">
                 <span><small>Tanggal Masuk</small><strong>{{ tanggalIndo(formKlaim.tgl_masuk) }}</strong></span>
@@ -442,6 +522,20 @@ const {
               </div>
 
               <div class="claim-sheet-row single">
+                <b>Pasien HD</b>
+                <div class="claim-value claim-hd-line">
+                  <label class="claim-radio">
+                    <input :checked="formKlaim.pasien_hd" type="checkbox" @change="ubahStatusPasienHD($event.target.checked)" />
+                    Ya
+                  </label>
+                  <template v-if="formKlaim.pasien_hd">
+                    <FormInput v-model="formKlaim.dializer_single_use" class="claim-hd-field" jenis="select" label="Dializer" :options="opsiDializer" />
+                    <FormInput v-model="formKlaim.kantong_darah" class="claim-hd-field" label="Kantong Darah" type="number" min="0" inputmode="numeric" />
+                  </template>
+                </div>
+              </div>
+
+              <div class="claim-sheet-row single">
                 <b>Pasien TB</b>
                 <div class="claim-value claim-tb-line">
                   <label class="claim-radio"><input v-model="formKlaim.pasien_tb" type="checkbox" /> Ya</label>
@@ -454,12 +548,30 @@ const {
 
               <div class="claim-sheet-row">
                 <b>Data Apgar</b>
-                <div class="claim-value">
-                  <label class="claim-radio"><input v-model="formKlaim.tampilkan_apgar" type="checkbox" /> Tambahkan Apgar</label>
+                <div class="claim-value claim-apgar-control">
+                  <label class="claim-radio">
+                    <input :checked="formKlaim.tampilkan_apgar" type="checkbox" @change="ubahStatusApgar($event.target.checked)" />
+                    Tambahkan Apgar
+                  </label>
+                  <template v-if="formKlaim.tampilkan_apgar">
+                    <span class="claim-apgar-summary">Menit 1: <b>{{ totalApgar('menit_1') }}/10</b> · Menit 5: <b>{{ totalApgar('menit_5') }}/10</b></span>
+                    <button type="button" class="table-action-button" @click="bukaModalApgar">Edit APGAR</button>
+                  </template>
                 </div>
                 <b>Data Persalinan</b>
-                <div class="claim-value">
-                  <label class="claim-radio"><input v-model="formKlaim.tampilkan_persalinan" type="checkbox" /> Tambahkan Persalinan</label>
+                <div class="claim-value claim-apgar-control">
+                  <label class="claim-radio">
+                    <input :checked="formKlaim.tampilkan_persalinan" type="checkbox" @change="ubahStatusPersalinan($event.target.checked)" />
+                    Tambahkan Persalinan
+                  </label>
+                  <template v-if="formKlaim.tampilkan_persalinan">
+                    <span class="claim-apgar-summary">
+                      {{ formKlaim.persalinan.usia_kehamilan }} minggu ·
+                      G{{ formKlaim.persalinan.gravida }} P{{ formKlaim.persalinan.partus }} A{{ formKlaim.persalinan.abortus }} ·
+                      <b>{{ formKlaim.persalinan.delivery.length }} delivery</b>
+                    </span>
+                    <button type="button" class="table-action-button" @click="bukaModalPersalinan">Edit Persalinan</button>
+                  </template>
                 </div>
               </div>
 
@@ -494,6 +606,7 @@ const {
                 </button>
               </div>
             </article>
+            </fieldset>
           </section>
 
           <section v-else-if="tabAktif === 'idrg'" class="idrg-panel-card idrg-detail-panel" :class="{ 'idrg-final-locked': idrgSudahFinal }">
@@ -516,13 +629,27 @@ const {
               </div>
             </header>
 
+            <div v-if="idrgSudahFinal" class="idrg-final-lock-notice">
+              <CheckCircle2 :size="16" />
+              <div>
+                <strong>Coding IDRG sudah final</strong>
+                <small>Diagnosis, prosedur, multiplicity, dan setting dikunci. Gunakan Edit Ulang IDRG jika perlu melakukan perubahan.</small>
+              </div>
+            </div>
+
             <div class="idrg-coding-grid idrg-coding-grid-table">
               <article>
                 <div class="coding-header eklaim-header">
                   <h4>Diagnosa <span>(ICD-10)</span>:</h4>
+                  <button type="button" class="table-action-button" :disabled="idrgSudahFinal" :title="idrgSudahFinal ? 'Diagnosis terkunci karena IDRG sudah final' : 'Tambah diagnosis'" @click="tambahDiagnosa">
+                    <Plus :size="13" /> Tambah Diagnosa
+                  </button>
                 </div>
                 <div class="idrg-table-container">
-                  <div v-if="diagnosa.length === 0" class="idrg-table-empty">Belum ada diagnosa. Klik "Muat Diagnosa".</div>
+                  <button v-if="diagnosa.length === 0" type="button" class="coding-empty-action" :disabled="idrgSudahFinal" @click="tambahDiagnosa">
+                    <Plus :size="18" />
+                    <span><strong>Belum ada diagnosa</strong><small>Klik kotak ini untuk menambah diagnosa.</small></span>
+                  </button>
                   <table v-else class="idrg-coding-table">
                     <thead>
                       <tr>
@@ -543,25 +670,34 @@ const {
                           </button>
                         </td>
                         <td class="col-status">
-                          <span class="status-badge" :class="{ 'is-primer': index === 0 }">{{ index === 0 ? 'Primer' : 'Sekunder' }}</span>
+                          <span class="status-badge" :class="{ 'is-primer': index === 0 }" :title="item.pesan || ''">{{ item.penanda || (index === 0 ? 'Primer' : 'Sekunder') }}</span>
                         </td>
                       </tr>
                       <tr v-if="!idrgSudahFinal && activeSubstitusiDiagnosa === index" class="coding-edit-row">
                         <td colspan="3">
                           <div class="coding-inline-editor">
-                            <AutoComplete
-                              v-model="substitusiKeyword"
-                              :suggestions="searchHasilDiagnosa"
-                              option-label="label"
-                              @complete="onSearchDiagnosa"
-                              @item-select="applySubstitusi(index, $event)"
-                              placeholder="Substitusi"
-                              class="eklaim-substitusi"
-                            >
-                              <template #option="slotProps">
-                                <span v-if="slotProps.option"><b>{{ slotProps.option.kode }}</b> - {{ slotProps.option.deskripsi }}</span>
-                              </template>
-                            </AutoComplete>
+                            <div class="coding-search-field">
+                              <AutoComplete
+                                v-auto-focus
+                                v-model="substitusiKeyword"
+                                :suggestions="searchHasilDiagnosa"
+                                :loading="loadingPencarian === 'idrg-diagnosa'"
+                                :auto-option-focus="true"
+                                option-label="label"
+                                @complete="onSearchDiagnosa"
+                                @item-select="applySubstitusi(index, $event)"
+                                placeholder="Substitusi"
+                                class="eklaim-substitusi"
+                              >
+                                <template #option="slotProps">
+                                  <span v-if="slotProps.option"><b>{{ slotProps.option.kode }}</b> - {{ slotProps.option.deskripsi }}</span>
+                                </template>
+                              </AutoComplete>
+                              <small v-if="validasiInputDiagnosa[index] || ((item.valid === false || item.validcode === '0') && item.pesan)" class="coding-validation-message">
+                                {{ validasiInputDiagnosa[index] || item.pesan }}
+                              </small>
+                            </div>
+                            <button type="button" @click="batalEditorDiagnosa(index)">Batal</button>
                             <button type="button" class="danger" @click="hapusDiagnosa(index)">Delete</button>
                             <button type="button" :disabled="index === 0" @click="setPrimaryDiagnosa(index)">Set Primary</button>
                           </div>
@@ -575,14 +711,21 @@ const {
               <article>
                 <div class="coding-header eklaim-header">
                   <h4>Prosedur <span>(ICD-9CM)</span>:</h4>
+                  <button type="button" class="table-action-button" :disabled="idrgSudahFinal" :title="idrgSudahFinal ? 'Prosedur terkunci karena IDRG sudah final' : 'Tambah prosedur'" @click="tambahProsedur">
+                    <Plus :size="13" /> Tambah Prosedur
+                  </button>
                 </div>
                 <div class="idrg-table-container">
-                  <div v-if="prosedur.length === 0" class="idrg-table-empty">Belum ada prosedur. Klik "Muat Prosedur".</div>
+                  <button v-if="prosedur.length === 0" type="button" class="coding-empty-action" :disabled="idrgSudahFinal" @click="tambahProsedur">
+                    <Plus :size="18" />
+                    <span><strong>Belum ada prosedur</strong><small>Klik kotak ini untuk menambah prosedur.</small></span>
+                  </button>
                   <table v-else class="idrg-coding-table">
                     <thead>
                       <tr>
                         <th>Kode</th>
                         <th>Nama Prosedur</th>
+                        <th>Multiplicity / Setting</th>
                         <th>Status</th>
                       </tr>
                     </thead>
@@ -597,26 +740,42 @@ const {
                             {{ item.nm_prosedur || 'Klik untuk cari prosedur' }}
                           </button>
                         </td>
+                        <td>
+                          <span class="idrg-multiplicity">
+                            <input v-model.number="item.multiplicity" type="number" min="1" max="999" :disabled="idrgSudahFinal" aria-label="Multiplicity prosedur" />
+                            <small>Setting {{ item.setting || 1 }}</small>
+                            <button type="button" :disabled="idrgSudahFinal" @click="tambahSettingProsedur(index)">Tambah setting</button>
+                          </span>
+                        </td>
                         <td class="col-status">
-                          <span class="status-badge">{{ index === 0 ? 'Primer' : 'Sekunder' }}</span>
+                          <span class="status-badge" :title="item.pesan || ''">{{ item.penanda || (index === 0 ? 'Primer' : 'Sekunder') }}</span>
                         </td>
                       </tr>
                       <tr v-if="!idrgSudahFinal && activeSubstitusiProsedur === index" class="coding-edit-row">
-                        <td colspan="3">
+                        <td colspan="4">
                           <div class="coding-inline-editor">
-                            <AutoComplete
-                              v-model="substitusiKeyword"
-                              :suggestions="searchHasilProsedur"
-                              option-label="label"
-                              @complete="onSearchProsedur"
-                              @item-select="applySubstitusiProsedur(index, $event)"
-                              placeholder="Substitusi"
-                              class="eklaim-substitusi"
-                            >
-                              <template #option="slotProps">
-                                <span v-if="slotProps.option"><b>{{ slotProps.option.kode }}</b> - {{ slotProps.option.deskripsi }}</span>
-                              </template>
-                            </AutoComplete>
+                            <div class="coding-search-field">
+                              <AutoComplete
+                                v-auto-focus
+                                v-model="substitusiKeyword"
+                                :suggestions="searchHasilProsedur"
+                                :loading="loadingPencarian === 'idrg-prosedur'"
+                                :auto-option-focus="true"
+                                option-label="label"
+                                @complete="onSearchProsedur"
+                                @item-select="applySubstitusiProsedur(index, $event)"
+                                placeholder="Substitusi"
+                                class="eklaim-substitusi"
+                              >
+                                <template #option="slotProps">
+                                  <span v-if="slotProps.option"><b>{{ slotProps.option.kode }}</b> - {{ slotProps.option.deskripsi }}</span>
+                                </template>
+                              </AutoComplete>
+                              <small v-if="validasiInputProsedur[index] || ((item.valid === false || item.validcode === '0') && item.pesan)" class="coding-validation-message">
+                                {{ validasiInputProsedur[index] || item.pesan }}
+                              </small>
+                            </div>
+                            <button type="button" @click="batalEditorProsedur(index)">Batal</button>
                             <button type="button" class="danger" @click="hapusProsedur(index)">Delete</button>
                           </div>
                         </td>
@@ -632,18 +791,19 @@ const {
               <header>
                 <h4>Hasil Grouping IDRG{{ idrgGroupingFinal ? ' - Final' : '' }}</h4>
                 <div class="coding-result-actions">
-                  <button v-if="idrgBisaEditUlang" type="button" class="edit-action" :disabled="!pasienTerpilih.no_sep || loadingProses === 'reedit_idrg'" @click="jalankanProses('reedit_idrg')">
+                  <span v-if="klaimSudahFinal" class="status-badge">Klaim Final</span>
+                  <button v-else-if="idrgBisaEditUlang" type="button" class="edit-action" :disabled="!pasienTerpilih.no_sep || loadingProses === 'reedit_idrg'" @click="jalankanProses('reedit_idrg')">
                     <LoaderCircle v-if="loadingProses === 'reedit_idrg'" class="spin" :size="15" />
                     <Edit3 v-else :size="15" />
                     Edit Ulang IDRG
                   </button>
                   <template v-else>
-                    <button type="button" class="grouping-action" :disabled="!pasienTerpilih.no_sep || loadingProses === 'grouping_idrg'" @click="jalankanProses('grouping_idrg')">
+                    <button type="button" class="grouping-action" :disabled="!pasienTerpilih.no_sep || loadingProses === 'grouping_idrg' || codingIdrgTidakValid.length > 0" @click="jalankanProses('grouping_idrg')">
                       <LoaderCircle v-if="loadingProses === 'grouping_idrg'" class="spin" :size="15" />
                       <Layers v-else :size="15" />
                       Grouping
                     </button>
-                    <button type="button" class="final-action" :disabled="!pasienTerpilih.no_sep || loadingProses === 'final_idrg' || !responseIdrgTerakhir" @click="jalankanProses('final_idrg')">
+                    <button v-if="idrgGroupingValid" type="button" class="final-action" :disabled="!pasienTerpilih.no_sep || loadingProses === 'final_idrg' || !idrgBisaFinal" :title="!idrgBisaFinal ? 'Selesaikan error Top-up IDRG sebelum final' : 'Final IDRG'" @click="jalankanProses('final_idrg')">
                       <LoaderCircle v-if="loadingProses === 'final_idrg'" class="spin" :size="15" />
                       <CheckCircle2 v-else :size="15" />
                       Final IDRG
@@ -665,12 +825,12 @@ const {
                       <th>Jenis Rawat</th>
                       <td colspan="3">{{ hasilGroupingIdrgTabel.jenisRawat }}</td>
                     </tr>
-                    <tr>
+                    <tr :class="{ 'grouping-invalid-row': idrgGroupingGagal }">
                       <th>MDC</th>
                       <td>{{ hasilGroupingIdrgTabel.mdcDeskripsi }}</td>
                       <td class="text-right" colspan="2">{{ hasilGroupingIdrgTabel.mdcNomor }}</td>
                     </tr>
-                    <tr>
+                    <tr :class="{ 'grouping-invalid-row': idrgGroupingGagal }">
                       <th>DRG</th>
                       <td>{{ hasilGroupingIdrgTabel.drgDeskripsi }}</td>
                       <td class="text-right">{{ hasilGroupingIdrgTabel.drgKode }}</td>
@@ -702,15 +862,45 @@ const {
                 </table>
               </div>
 
-              <p class="idrg-grouping-note">**) Catatan: Nilai belum final, sewaktu-waktu bisa berubah</p>
+              <p v-if="idrgGroupingGagal" class="inacbg-grouping-warning">
+                Grouper tidak menghasilkan kelompok iDRG yang valid. Perbaiki coding lalu lakukan Grouping kembali.
+              </p>
 
-              <ul v-if="opsiTopupIdrg.length" class="idrg-grouping-topup">
-                <li v-for="item in opsiTopupIdrg" :key="item.code">
-                  <b>{{ item.code }}</b>
-                  <span>{{ item.description }}</span>
-                  <small>Rp {{ rupiah(item.tariff || 0) }}</small>
-                </li>
-              </ul>
+              <div v-if="opsiTopupIdrg.length" class="idrg-topup-selection">
+                <div class="idrg-topup-heading">
+                  <div>
+                    <strong>Pilih Top-up IDRG</strong>
+                    <small>Pilih hanya kode yang sesuai dengan kondisi dan pelayanan pasien.</small>
+                  </div>
+                  <button
+                    type="button"
+                    class="grouping-action"
+                    :disabled="!bisaProsesTopupIdrg || loadingProses === 'grouping_idrg_stage_2'"
+                    @click="jalankanProses('grouping_idrg_stage_2')"
+                  >
+                    <LoaderCircle v-if="loadingProses === 'grouping_idrg_stage_2'" class="spin" :size="14" />
+                    <Layers v-else :size="14" />
+                    Proses Top-up Terpilih
+                  </button>
+                </div>
+                <ul class="idrg-grouping-topup">
+                  <li v-for="item in opsiTopupIdrg" :key="item.code">
+                    <label>
+                      <input v-model="pilihanTopupIdrg" type="checkbox" :value="String(item.code)" :disabled="idrgSudahFinal" />
+                      <b>{{ item.code }}</b>
+                      <span>{{ item.description }}</span>
+                      <small>Rp {{ rupiah(item.tariff || 0) }}</small>
+                      <em v-if="topupIdrgTerpasang.some((aktif) => String(aktif.code) === String(item.code))" class="idrg-topup-applied">Terpasang</em>
+                    </label>
+                    <p v-if="errorTopupUntuk(item.code)" class="idrg-topup-error">{{ errorTopupUntuk(item.code) }}</p>
+                  </li>
+                </ul>
+                <p v-if="errorTopupIdrg.length" class="inacbg-grouping-warning">
+                  Top-up belum berhasil. Perbaiki pilihan lalu klik Proses Top-up Terpilih kembali. Final IDRG dikunci sampai proses berhasil.
+                </p>
+              </div>
+
+              <p class="idrg-grouping-note">**) Catatan: Nilai belum final, sewaktu-waktu bisa berubah</p>
 
               </div>
               <div v-else class="coding-result-empty">Hasil grouping IDRG belum tersedia.</div>
@@ -726,17 +916,17 @@ const {
                   <h3>Coding dan Grouping INA-CBG</h3>
                 </div>
                 <div class="inacbg-header-actions">
-                  <button type="button" class="purple" :disabled="!pasienTerpilih.no_sep || loadingImportInacbg || inacbgSudahFinal" @click="importIdrgKeInacbg">
+                  <button type="button" class="purple" :disabled="!pasienTerpilih.no_sep || loadingImportInacbg || inacbgGroupingTerkunci" @click="importIdrgKeInacbg">
                     <LoaderCircle v-if="loadingImportInacbg" class="spin" :size="15" />
                     <FileSpreadsheet v-else :size="15" />
                     Import IDRG ke INA-CBG
                   </button>
-                  <button type="button" class="coding-load-action" :disabled="Boolean(loadingCodingInacbg) || inacbgSudahFinal" @click="muatCodingInacbg('diagnosa')">
+                  <button type="button" class="coding-load-action" :disabled="Boolean(loadingCodingInacbg) || inacbgGroupingTerkunci" @click="muatCodingInacbg('diagnosa')">
                     <LoaderCircle v-if="loadingCodingInacbg === 'diagnosa'" class="spin" :size="15" />
                     <RefreshCw v-else :size="15" />
                     Muat Diagnosa
                   </button>
-                  <button type="button" class="coding-load-action" :disabled="Boolean(loadingCodingInacbg) || inacbgSudahFinal" @click="muatCodingInacbg('prosedur')">
+                  <button type="button" class="coding-load-action" :disabled="Boolean(loadingCodingInacbg) || inacbgGroupingTerkunci" @click="muatCodingInacbg('prosedur')">
                     <LoaderCircle v-if="loadingCodingInacbg === 'prosedur'" class="spin" :size="15" />
                     <RefreshCw v-else :size="15" />
                     Muat Prosedur
@@ -744,30 +934,57 @@ const {
                 </div>
               </header>
 
+              <aside v-if="topupIdrgTerpasang.length" class="idrg-topup-import-info">
+                <div>
+                  <strong>Top-up IDRG tetap tersimpan pada hasil IDRG</strong>
+                  <small>Import ke INA-CBG hanya memindahkan diagnosis dan prosedur; Top-up IDRG tidak berubah menjadi Special CMG.</small>
+                </div>
+                <span v-for="item in topupIdrgTerpasang" :key="`topup-import-${item.code}`">
+                  <b>{{ item.code }}</b> {{ item.description }} · Rp {{ rupiah(item.tariff || 0) }}
+                </span>
+              </aside>
+
               <div class="inacbg-code-form">
                 <article>
-                  <h4>Diagnosa <span>(ICD-10)</span></h4>
-                  <div v-if="diagnosaInacbg.length === 0" class="inacbg-empty">Klik Import IDRG ke INA-CBG untuk menampilkan coding.</div>
+                  <div class="coding-header eklaim-header">
+                    <h4>Diagnosa <span>(ICD-10)</span></h4>
+                    <button v-if="!inacbgGroupingTerkunci" type="button" class="table-action-button" @click="tambahDiagnosaInacbg">
+                      <Plus :size="13" /> Tambah Diagnosa
+                    </button>
+                  </div>
+                  <button v-if="diagnosaInacbg.length === 0" type="button" class="coding-empty-action" :disabled="inacbgGroupingTerkunci" @click="tambahDiagnosaInacbg">
+                    <Plus :size="18" />
+                    <span><strong>Belum ada diagnosa INA-CBG</strong><small>Klik kotak ini untuk menambah diagnosa.</small></span>
+                  </button>
                   <div v-else class="coding-list-table">
                     <div class="coding-list-head"><span>Kode</span><span>Nama Diagnosa</span><span>Status</span></div>
                     <template v-for="(item, index) in diagnosaInacbg" :key="`inacbg-diagnosa-${index}`">
-                      <button type="button" class="coding-list-row" :class="{ invalid: item.validcode === '0' }" :disabled="inacbgSudahFinal" :title="inacbgSudahFinal ? 'Coding sudah final' : 'Klik untuk edit diagnosa'" @click="bukaEditorDiagnosaInacbg(index)">
+                      <button type="button" class="coding-list-row" :class="{ invalid: item.validcode === '0' }" :disabled="inacbgGroupingTerkunci" :title="inacbgSudahFinal ? 'Coding sudah final' : inacbgGroupingTerkunci ? 'Klik Edit Grouping untuk mengubah diagnosa' : 'Klik untuk edit diagnosa'" @click="bukaEditorDiagnosaInacbg(index)">
                         <b>{{ item.code || '-' }}</b>
                         <span>{{ item.display || '-' }} <em v-if="item.validcode === '0'">{{ item.metadata?.message || 'Kode tidak berlaku' }}</em></span>
                         <small class="coding-status-edit" :class="{ primary: index === 0 }">
                           {{ index === 0 ? 'Primer' : 'Sekunder' }}
-                          <span v-if="!inacbgSudahFinal"><Edit3 :size="10" /> Edit</span>
+                          <span v-if="!inacbgGroupingTerkunci"><Edit3 :size="10" /> Edit</span>
                         </small>
                       </button>
-                      <div v-if="!inacbgSudahFinal && activeSubstitusiDiagnosaInacbg === index" class="coding-inline-editor">
-                        <AutoComplete
-                          v-model="substitusiDiagnosaInacbg"
-                          :suggestions="searchHasilDiagnosaInacbg"
-                          option-label="label"
-                          placeholder="Substitusi"
-                          @complete="onSearchDiagnosaInacbg"
-                          @item-select="terapkanSubstitusiDiagnosaInacbg(index, $event)"
-                        />
+                      <div v-if="!inacbgGroupingTerkunci && activeSubstitusiDiagnosaInacbg === index" class="coding-inline-editor">
+                        <div class="coding-search-field">
+                          <AutoComplete
+                            v-auto-focus
+                            v-model="substitusiDiagnosaInacbg"
+                            :suggestions="searchHasilDiagnosaInacbg"
+                            :loading="loadingPencarian === 'inacbg-diagnosa'"
+                            :auto-option-focus="true"
+                            option-label="label"
+                            placeholder="Substitusi"
+                            @complete="onSearchDiagnosaInacbg"
+                            @item-select="terapkanSubstitusiDiagnosaInacbg(index, $event)"
+                          />
+                          <small v-if="validasiInputDiagnosaInacbg[index] || item.validcode === '0'" class="coding-validation-message">
+                            {{ validasiInputDiagnosaInacbg[index] || item.metadata?.message || 'Kode diagnosis tidak berlaku di INA-CBG.' }}
+                          </small>
+                        </div>
+                        <button type="button" @click="batalEditorDiagnosaInacbg(index)">Batal</button>
                         <button type="button" class="danger" @click="hapusDiagnosaInacbg(index)">Delete</button>
                         <button type="button" :disabled="index === 0" @click="setPrimaryDiagnosaInacbg(index)">Set Primary</button>
                       </div>
@@ -776,28 +993,45 @@ const {
                 </article>
 
                 <article>
-                  <h4>Prosedur <span>(ICD-9-CM)</span></h4>
-                  <div v-if="prosedurInacbg.length === 0" class="inacbg-empty">Klik Import IDRG ke INA-CBG untuk menampilkan coding.</div>
+                  <div class="coding-header eklaim-header">
+                    <h4>Prosedur <span>(ICD-9-CM)</span></h4>
+                    <button v-if="!inacbgGroupingTerkunci" type="button" class="table-action-button" @click="tambahProsedurInacbg">
+                      <Plus :size="13" /> Tambah Prosedur
+                    </button>
+                  </div>
+                  <button v-if="prosedurInacbg.length === 0" type="button" class="coding-empty-action" :disabled="inacbgGroupingTerkunci" @click="tambahProsedurInacbg">
+                    <Plus :size="18" />
+                    <span><strong>Belum ada prosedur INA-CBG</strong><small>Klik kotak ini untuk menambah prosedur.</small></span>
+                  </button>
                   <div v-else class="coding-list-table">
                     <div class="coding-list-head"><span>Kode</span><span>Nama Prosedur</span><span>Status</span></div>
                     <template v-for="(item, index) in prosedurInacbg" :key="`inacbg-prosedur-${index}`">
-                      <button type="button" class="coding-list-row" :class="{ invalid: item.validcode === '0' }" :disabled="inacbgSudahFinal" :title="inacbgSudahFinal ? 'Coding sudah final' : 'Klik untuk edit prosedur'" @click="bukaEditorProsedurInacbg(index)">
+                      <button type="button" class="coding-list-row" :class="{ invalid: item.validcode === '0' }" :disabled="inacbgGroupingTerkunci" :title="inacbgSudahFinal ? 'Coding sudah final' : inacbgGroupingTerkunci ? 'Klik Edit Grouping untuk mengubah prosedur' : 'Klik untuk edit prosedur'" @click="bukaEditorProsedurInacbg(index)">
                         <b>{{ item.code || '-' }}</b>
                         <span>{{ item.display || '-' }} <em v-if="item.validcode === '0'">{{ item.metadata?.message || 'Kode tidak berlaku' }}</em></span>
                         <small class="coding-status-edit">
                           {{ index === 0 ? 'Primer' : 'Sekunder' }}
-                          <span v-if="!inacbgSudahFinal"><Edit3 :size="10" /> Edit</span>
+                          <span v-if="!inacbgGroupingTerkunci"><Edit3 :size="10" /> Edit</span>
                         </small>
                       </button>
-                      <div v-if="!inacbgSudahFinal && activeSubstitusiProsedurInacbg === index" class="coding-inline-editor">
-                        <AutoComplete
-                          v-model="substitusiProsedurInacbg"
-                          :suggestions="searchHasilProsedurInacbg"
-                          option-label="label"
-                          placeholder="Substitusi"
-                          @complete="onSearchProsedurInacbg"
-                          @item-select="terapkanSubstitusiProsedurInacbg(index, $event)"
-                        />
+                      <div v-if="!inacbgGroupingTerkunci && activeSubstitusiProsedurInacbg === index" class="coding-inline-editor">
+                        <div class="coding-search-field">
+                          <AutoComplete
+                            v-auto-focus
+                            v-model="substitusiProsedurInacbg"
+                            :suggestions="searchHasilProsedurInacbg"
+                            :loading="loadingPencarian === 'inacbg-prosedur'"
+                            :auto-option-focus="true"
+                            option-label="label"
+                            placeholder="Substitusi"
+                            @complete="onSearchProsedurInacbg"
+                            @item-select="terapkanSubstitusiProsedurInacbg(index, $event)"
+                          />
+                          <small v-if="validasiInputProsedurInacbg[index] || item.validcode === '0'" class="coding-validation-message">
+                            {{ validasiInputProsedurInacbg[index] || item.metadata?.message || 'Kode prosedur tidak berlaku di INA-CBG.' }}
+                          </small>
+                        </div>
+                        <button type="button" @click="batalEditorProsedurInacbg(index)">Batal</button>
                         <button type="button" class="danger" @click="hapusProsedurInacbg(index)">Delete</button>
                       </div>
                     </template>
@@ -835,12 +1069,16 @@ const {
                     </button>
                   </template>
                   <template v-else>
-                    <button type="button" class="purple" :disabled="!pasienTerpilih.no_sep || loadingProses === 'grouping_inacbg'" @click="jalankanProses('grouping_inacbg')">
+                    <button v-if="inacbgHasilGroupingSiap && !sedangEditGroupingInacbg" type="button" class="secondary" :disabled="!pasienTerpilih.no_sep || Boolean(loadingProses)" @click="bukaEditGroupingInacbg">
+                      <Edit3 :size="15" />
+                      Edit Grouping
+                    </button>
+                    <button v-else type="button" class="purple" :disabled="!pasienTerpilih.no_sep || loadingProses === 'grouping_inacbg'" @click="jalankanProses('grouping_inacbg')">
                       <LoaderCircle v-if="loadingProses === 'grouping_inacbg'" class="spin" :size="15" />
                       <Layers v-else :size="15" />
-                      Grouping
+                      {{ responseInacbgTerakhir ? 'Grouping Ulang' : 'Grouping' }}
                     </button>
-                    <button type="button" class="teal" :disabled="!pasienTerpilih.no_sep || loadingProses === 'final_inacbg' || !responseInacbgTerakhir || inacbgGroupingGagal" :title="inacbgGroupingGagal ? 'Edit coding dan Grouping ulang terlebih dahulu' : ''" @click="jalankanProses('final_inacbg')">
+                    <button v-if="responseInacbgTerakhir && !inacbgGroupingGagal" type="button" class="teal" :disabled="!pasienTerpilih.no_sep || loadingProses === 'final_inacbg' || !inacbgBisaFinal" :title="!inacbgBisaFinal ? 'Lakukan Grouping Ulang sebelum Final INA-CBG' : ''" @click="jalankanProses('final_inacbg')">
                       <LoaderCircle v-if="loadingProses === 'final_inacbg'" class="spin" :size="15" />
                       <CheckCircle2 v-else :size="15" />
                       Final INA-CBG
@@ -862,7 +1100,7 @@ const {
                         <td>{{ hasilGroupingInacbgTabel.deskripsi }}</td>
                         <td class="text-right">{{ hasilGroupingInacbgTabel.kode }}</td>
                         <td class="text-right">Rp</td>
-                        <td class="text-right blue-value">{{ rupiah(hasilGroupingInacbgTabel.tarifUtama) }}</td>
+                        <td class="text-right blue-value">{{ rupiah(hasilGroupingInacbgTabel.tarifDasar) }}</td>
                       </tr>
                       <tr>
                         <th>Sub Acute</th>
@@ -882,7 +1120,7 @@ const {
                         <th>{{ item.type }}</th>
                         <td>
                           <Select
-                            v-if="!inacbgGroupingFinal && opsiSpecialCmgPerKategori[item.type]?.length > 1"
+                            v-if="!inacbgGroupingTerkunci && opsiSpecialCmgPerKategori[item.type]?.length > 1"
                             v-model="pilihanSpecialCmg[item.type]"
                             class="inacbg-special-select"
                             :options="opsiSpecialCmgPerKategori[item.type]"
@@ -902,7 +1140,7 @@ const {
                       <tr class="total-row">
                         <th colspan="3">Total Klaim</th>
                         <td class="text-right">Rp</td>
-                        <td class="text-right">{{ rupiah(hasilGroupingInacbgTabel.total) }}</td>
+                        <td class="text-right">{{ rupiah(hasilGroupingInacbgTabel.totalKlaim) }}</td>
                       </tr>
                       <tr>
                         <th>Status</th>
@@ -914,8 +1152,11 @@ const {
                 <p v-if="inacbgGroupingGagal" class="inacbg-grouping-warning">
                   Grouper tidak menemukan kelompok INA-CBG untuk kombinasi coding ini. Edit diagnosis/prosedur, kemudian lakukan Grouping ulang.
                 </p>
-                <p v-else-if="adaOpsiSpecialCmg && !inacbgGroupingFinal" class="inacbg-option-note">
-                  Pilih Special CMG yang sesuai, lalu klik Grouping kembali agar pilihan dikirim ke INA-CBG Stage 2 dan tarif dihitung ulang.
+                <p v-else-if="sedangEditGroupingInacbg" class="inacbg-grouping-warning">
+                  Mode edit aktif. Hasil ini belum mencakup perubahan terbaru; lakukan Grouping Ulang sebelum Final INA-CBG.
+                </p>
+                <p v-else-if="adaOpsiSpecialCmg && inacbgHasilGroupingSiap" class="inacbg-option-note">
+                  Coding dan Special CMG dikunci sesuai hasil ini. Klik Edit Grouping jika perlu melakukan perubahan.
                 </p>
               </div>
               <div v-else class="inacbg-empty-result">Hasil grouping INA-CBG belum ada.</div>
@@ -932,5 +1173,79 @@ const {
         <p>Bagian ini akan disambungkan setelah alur Pengajuan Klaim IDRG stabil dulu, pak.</p>
       </section>
     </main>
+
+    <Dialog
+      :visible="modalApgar"
+      modal
+      header="Input Parameter APGAR"
+      class="user-dialog apgar-dialog"
+      append-to="self"
+      :style="{ width: 'min(620px, calc(100vw - 32px))' }"
+      @update:visible="(visible) => !visible && batalApgar()"
+    >
+      <div class="apgar-dialog-content">
+        <p>Pilih skor 0–2 untuk setiap parameter. Seluruh parameter menit 1 dan menit 5 wajib diisi.</p>
+        <div class="apgar-minute-grid">
+          <section>
+            <header><strong>APGAR Menit 1</strong><span>{{ totalApgar('menit_1', draftApgar) }}/10</span></header>
+            <FormInput
+              v-for="item in komponenApgar"
+              :key="`apgar-1-${item.key}`"
+              v-model="draftApgar.menit_1[item.key]"
+              jenis="select"
+              :label="item.label"
+              :options="opsiSkorApgar"
+              placeholder="Pilih skor"
+              required
+            />
+          </section>
+          <section>
+            <header><strong>APGAR Menit 5</strong><span>{{ totalApgar('menit_5', draftApgar) }}/10</span></header>
+            <FormInput
+              v-for="item in komponenApgar"
+              :key="`apgar-5-${item.key}`"
+              v-model="draftApgar.menit_5[item.key]"
+              jenis="select"
+              :label="item.label"
+              :options="opsiSkorApgar"
+              placeholder="Pilih skor"
+              required
+            />
+          </section>
+        </div>
+        <div class="apgar-dialog-actions">
+          <button type="button" class="secondary" @click="batalApgar">Batal</button>
+          <button type="button" :disabled="!apgarLengkap(draftApgar)" @click="simpanApgar">Simpan APGAR</button>
+        </div>
+      </div>
+    </Dialog>
+
+    <Dialog
+      :visible="modalPersalinan"
+      modal
+      header="Input Parameter Persalinan"
+      class="user-dialog persalinan-dialog"
+      append-to="self"
+      :style="{ width: 'min(560px, calc(100vw - 32px))' }"
+      @update:visible="(visible) => !visible && batalPersalinan()"
+    >
+      <div class="apgar-dialog-content persalinan-dialog-content">
+        <p>Lengkapi parameter obstetri. Jumlah delivery akan membentuk jumlah data kelahiran yang dikirim ke E-Klaim.</p>
+        <div class="persalinan-form-grid">
+          <FormInput v-model="draftPersalinan.usia_kehamilan" label="Usia kehamilan (minggu)" type="number" min="1" max="50" inputmode="numeric" required />
+          <FormInput v-model="draftPersalinan.gravida" label="Gravida (jumlah kehamilan)" type="number" min="0" max="20" inputmode="numeric" required />
+          <FormInput v-model="draftPersalinan.partus" label="Partus (jumlah kelahiran)" type="number" min="0" max="20" inputmode="numeric" required />
+          <FormInput v-model="draftPersalinan.abortus" label="Abortus (jumlah keguguran)" type="number" min="0" max="20" inputmode="numeric" required />
+          <FormInput v-model="draftPersalinan.onset_kontraksi" jenis="select" label="Onset kontraksi" :options="opsiOnsetKontraksi" required />
+          <FormInput v-model="jumlahDeliveryPersalinan" label="Jumlah delivery" type="number" min="1" max="10" inputmode="numeric" required />
+        </div>
+        <div class="apgar-dialog-actions">
+          <button type="button" class="secondary" @click="batalPersalinan">Batal</button>
+          <button type="button" :disabled="!persalinanLengkap(draftPersalinan, jumlahDeliveryPersalinan)" @click="simpanPersalinan">Simpan Persalinan</button>
+        </div>
+      </div>
+    </Dialog>
   </section>
 </template>
+
+<style src="./idrg.css" scoped></style>

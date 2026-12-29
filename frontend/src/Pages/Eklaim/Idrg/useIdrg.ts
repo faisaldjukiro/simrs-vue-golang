@@ -2,9 +2,23 @@
 import { computed, onMounted, reactive, ref, watch } from "vue"
 import { CheckCircle2, ClipboardList, FileText, Send, Settings, Users } from "@lucide/vue"
 import { idrgData, idrgDiagnosa, idrgProsedur, prosesIdrg } from "../../../lib/faisal/api"
+import { request } from "../../../lib/shared/http"
 import { useNotifikasi } from "../../../lib/shared/useNotifikasi"
 
 export function useIdrg(props) {
+  const buatApgarKosong = () => ({
+    menit_1: { appearance: null, pulse: null, grimace: null, activity: null, respiration: null },
+    menit_5: { appearance: null, pulse: null, grimace: null, activity: null, respiration: null },
+  })
+  const buatDeliveryKosong = (urutan = 1) => ({
+    delivery_sequence: String(urutan), delivery_method: 'vaginal', delivery_dttm: '', letak_janin: 'kepala',
+    kondisi: 'livebirth', use_manual: '0', use_forcep: '0', use_vacuum: '0', shk_spesimen_ambil: 'tidak',
+    shk_lokasi: 'tumit', shk_alasan: '', shk_spesimen_dttm: '',
+  })
+  const buatPersalinanKosong = () => ({
+    usia_kehamilan: null, gravida: null, partus: null, abortus: null, onset_kontraksi: 'spontan',
+    delivery: [buatDeliveryKosong()],
+  })
   const notifikasi = useNotifikasi()
   const hariIni = new Date().toLocaleDateString('en-CA')
   const loadingDaftar = ref(false)
@@ -24,11 +38,22 @@ export function useIdrg(props) {
   const prosedurInacbg = ref([])
   const hasilProses = ref(null)
   const hasilGroupingIdrg = ref(null)
+  const pilihanTopupIdrg = ref([])
+  const errorTopupIdrg = ref([])
   const hasilGroupingInacbg = ref(null)
+  const modalApgar = ref(false)
+  const draftApgar = ref(buatApgarKosong())
+  const apgarAktifSebelumModal = ref(false)
+  const modalPersalinan = ref(false)
+  const draftPersalinan = ref(buatPersalinanKosong())
+  const jumlahDeliveryPersalinan = ref(1)
+  const persalinanAktifSebelumModal = ref(false)
   const opsiSpecialCmg = ref([])
+  const sedangEditGroupingInacbg = ref(false)
   const kategoriSpecialCmg = ['Special Procedure', 'Special Prosthesis', 'Special Investigation', 'Special Drug']
   const pilihanSpecialCmg = reactive(Object.fromEntries(kategoriSpecialCmg.map((tipe) => [tipe, ''])))
   const dataKlaimEclaim = ref(null)
+  let dataKlaimFormDipulihkan = false
   const waktuGroupingIdrg = ref('')
   const waktuGroupingInacbg = ref('')
   const daftarPasien = ref([])
@@ -36,6 +61,7 @@ export function useIdrg(props) {
   const filter = reactive({
     tanggal: hariIni,
     jenis_rawat: 'ranap',
+    status_bayar: 'sudah_bayar',
     cari: '',
   })
   const formKlaim = reactive({
@@ -55,6 +81,8 @@ export function useIdrg(props) {
     birth_weight: '0',
     sistole: '110',
     diastole: '60',
+    pasien_hd: false,
+    dializer_single_use: '1',
     kantong_darah: '0',
     alteplase_ind: '0',
     icu_indikator: false,
@@ -76,17 +104,9 @@ export function useIdrg(props) {
     nomor_register_sitb: '',
     tarif_dikonfirmasi: true,
     tampilkan_apgar: false,
-    apgar: {
-      menit_1: { appearance: 0, pulse: 0, grimace: 0, activity: 0, respiration: 0 },
-      menit_5: { appearance: 0, pulse: 0, grimace: 0, activity: 0, respiration: 0 }
-    },
+    apgar: buatApgarKosong(),
     tampilkan_persalinan: false,
-    persalinan: {
-      usia_kehamilan: '0', gravida: '0', partus: '0', abortus: '0', onset_kontraksi: 'spontan',
-      delivery: [
-        { delivery_sequence: '1', delivery_method: 'vaginal', delivery_dttm: '', letak_janin: 'kepala', kondisi: 'livebirth', use_manual: '0', use_forcep: '0', use_vacuum: '0', shk_spesimen_ambil: 'tidak', shk_lokasi: 'tumit', shk_alasan: '', shk_spesimen_dttm: '' }
-      ]
-    }
+    persalinan: buatPersalinanKosong(),
   })
   
   const menuSidebar = [
@@ -102,6 +122,243 @@ export function useIdrg(props) {
     { label: 'Rawat Inap', value: 'ranap' },
     { label: 'Rawat Jalan', value: 'ralan' },
   ]
+
+  const opsiStatusBayar = [
+    { label: 'Sudah Bayar', value: 'sudah_bayar' },
+    { label: 'Semua Status', value: 'semua' },
+    { label: 'Belum Bayar', value: 'belum_bayar' },
+  ]
+
+  const komponenApgar = [
+    { key: 'appearance', label: 'Appearance' },
+    { key: 'pulse', label: 'Pulse' },
+    { key: 'grimace', label: 'Grimace' },
+    { key: 'activity', label: 'Activity' },
+    { key: 'respiration', label: 'Respiration' },
+  ]
+  const opsiSkorApgar = [0, 1, 2].map((nilai) => ({ label: String(nilai), value: nilai }))
+  const opsiOnsetKontraksi = [
+    { label: 'Spontan', value: 'spontan' },
+    { label: 'Induksi', value: 'induksi' },
+  ]
+  const opsiDializer = [
+    { label: 'Single Use', value: '1' },
+    { label: 'Reuse', value: '0' },
+  ]
+
+  function apgarMenitLengkap(menit, apgar) {
+    return komponenApgar.every(({ key }) => {
+      const nilai = apgar?.[menit]?.[key]
+      if (nilai === null || nilai === undefined || nilai === '') return false
+      return Number.isInteger(Number(nilai)) && Number(nilai) >= 0 && Number(nilai) <= 2
+    })
+  }
+
+  function apgarLengkap(apgar = draftApgar.value) {
+    return ['menit_1', 'menit_5'].every((menit) => apgarMenitLengkap(menit, apgar))
+  }
+
+  function totalApgar(menit, apgar = formKlaim.apgar) {
+    if (!apgarMenitLengkap(menit, apgar)) return '-'
+    return komponenApgar.reduce((total, { key }) => total + Number(apgar[menit][key]), 0)
+  }
+
+  function terapkanApgarTersimpan(apgar) {
+    if (!apgarLengkap(apgar)) return false
+    formKlaim.apgar = Object.fromEntries(['menit_1', 'menit_5'].map((menit) => [
+      menit,
+      Object.fromEntries(komponenApgar.map(({ key }) => [key, Number(apgar[menit][key])])),
+    ]))
+    formKlaim.tampilkan_apgar = true
+    return true
+  }
+
+  function bukaModalApgar() {
+    apgarAktifSebelumModal.value = formKlaim.tampilkan_apgar
+    draftApgar.value = JSON.parse(JSON.stringify(formKlaim.apgar || buatApgarKosong()))
+    modalApgar.value = true
+  }
+
+  function ubahStatusApgar(aktif) {
+    if (aktif) {
+      apgarAktifSebelumModal.value = false
+      formKlaim.tampilkan_apgar = true
+      draftApgar.value = JSON.parse(JSON.stringify(formKlaim.apgar || buatApgarKosong()))
+      modalApgar.value = true
+      return
+    }
+    formKlaim.tampilkan_apgar = false
+    formKlaim.apgar = buatApgarKosong()
+  }
+
+  function batalApgar() {
+    modalApgar.value = false
+    if (!apgarAktifSebelumModal.value) formKlaim.tampilkan_apgar = false
+  }
+
+  function simpanApgar() {
+    if (!apgarLengkap()) {
+      notifikasi.peringatan('Lengkapi seluruh skor APGAR menit 1 dan menit 5.', 'APGAR Belum Lengkap')
+      return
+    }
+    formKlaim.apgar = JSON.parse(JSON.stringify(draftApgar.value))
+    formKlaim.tampilkan_apgar = true
+    modalApgar.value = false
+  }
+
+  function persalinanLengkap(persalinan = draftPersalinan.value, jumlahDelivery = jumlahDeliveryPersalinan.value) {
+    const angka = (nilai, minimum, maksimum) => nilai !== null && nilai !== '' && Number.isInteger(Number(nilai)) && Number(nilai) >= minimum && Number(nilai) <= maksimum
+    return angka(persalinan?.usia_kehamilan, 1, 50)
+      && angka(persalinan?.gravida, 0, 20)
+      && angka(persalinan?.partus, 0, 20)
+      && angka(persalinan?.abortus, 0, 20)
+      && Boolean(String(persalinan?.onset_kontraksi || '').trim())
+      && angka(jumlahDelivery, 1, 10)
+  }
+
+  function normalisasiPersalinan(persalinan, jumlahDelivery = persalinan?.delivery?.length) {
+    if (!persalinanLengkap(persalinan, jumlahDelivery)) return null
+    const jumlah = Number(jumlahDelivery)
+    const deliveryLama = Array.isArray(persalinan.delivery) ? persalinan.delivery : []
+    return {
+      usia_kehamilan: String(Number(persalinan.usia_kehamilan)),
+      gravida: String(Number(persalinan.gravida)),
+      partus: String(Number(persalinan.partus)),
+      abortus: String(Number(persalinan.abortus)),
+      onset_kontraksi: String(persalinan.onset_kontraksi).trim(),
+      delivery: Array.from({ length: jumlah }, (_, index) => ({
+        ...buatDeliveryKosong(index + 1),
+        ...(deliveryLama[index] || {}),
+        delivery_sequence: String(index + 1),
+      })),
+    }
+  }
+
+  function terapkanPersalinanTersimpan(persalinan) {
+    const hasil = normalisasiPersalinan(persalinan)
+    if (!hasil) return false
+    formKlaim.persalinan = hasil
+    formKlaim.tampilkan_persalinan = true
+    return true
+  }
+
+  function terapkanFormKlaimTersimpan(data) {
+    if (!data || typeof data !== 'object') return false
+    let diterapkan = false
+    const ada = (key) => Object.prototype.hasOwnProperty.call(data, key) && data[key] !== null
+    const isiTeks = (target, key = target) => {
+      if (!ada(key)) return
+      formKlaim[target] = String(data[key])
+      diterapkan = true
+    }
+    const aktif = (nilai) => nilai === true || ['1', 'true', 'ya'].includes(String(nilai ?? '').toLowerCase())
+    const isiTanggalWaktu = (key, targetTanggal, targetWaktu) => {
+      if (!ada(key)) return
+      const cocok = String(data[key]).trim().match(/^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?/)
+      if (!cocok) return
+      formKlaim[targetTanggal] = cocok[1]
+      if (cocok[2]) formKlaim[targetWaktu] = cocok[2]
+      diterapkan = true
+    }
+    const tanggalWaktu = (nilai) => {
+      if (!nilai) return ''
+      const tanggal = new Date(String(nilai).replace(' ', 'T'))
+      return Number.isNaN(tanggal.getTime()) ? '' : tanggal
+    }
+
+    isiTeks('jaminan', 'payor_cd')
+    const fieldTeks = ['nomor_kartu_t', 'cob_cd', 'jenis_rawat', 'kelas_rawat', 'cara_masuk', 'discharge_status', 'adl_sub_acute',
+      'adl_chronic', 'birth_weight', 'sistole', 'diastole', 'kantong_darah', 'alteplase_ind', 'icu_los',
+      'ventilator_hour', 'upgrade_class_class', 'upgrade_class_los', 'upgrade_class_payor', 'add_payment_pct',
+      'tarif_poli_eks', 'nama_dokter', 'kode_tarif']
+    fieldTeks.forEach((key) => isiTeks(key))
+    isiTanggalWaktu('tgl_masuk', 'tgl_masuk', 'jam_masuk')
+    isiTanggalWaktu('tgl_pulang', 'tgl_pulang', 'jam_pulang')
+
+    if (ada('icu_indikator')) {
+      formKlaim.icu_indikator = aktif(data.icu_indikator)
+      diterapkan = true
+    }
+    if (ada('upgrade_class_ind')) {
+      formKlaim.upgrade_class_ind = aktif(data.upgrade_class_ind)
+      diterapkan = true
+    }
+    const ventilator = data.ventilator && typeof data.ventilator === 'object' ? data.ventilator : {}
+    if (Object.prototype.hasOwnProperty.call(ventilator, 'use_ind') || ada('ventilator_use_ind')) {
+      formKlaim.ventilator_use_ind = aktif(ventilator.use_ind ?? data.ventilator_use_ind)
+      formKlaim.ventilator_start_dttm = tanggalWaktu(ventilator.start_dttm ?? data.ventilator_start_dttm)
+      formKlaim.ventilator_stop_dttm = tanggalWaktu(ventilator.stop_dttm ?? data.ventilator_stop_dttm)
+      diterapkan = true
+    }
+    if (ada('nomor_register_sitb') && String(data.nomor_register_sitb).trim()) {
+      formKlaim.pasien_tb = true
+      formKlaim.nomor_register_sitb = String(data.nomor_register_sitb).trim()
+      diterapkan = true
+    }
+    return diterapkan
+  }
+
+  function terapkanStatusHDTersimpan(data, dariRequestLokal = false) {
+    if (!data || typeof data !== 'object') return false
+    const adaDializer = Object.prototype.hasOwnProperty.call(data, 'dializer_single_use')
+    const pasienHD = data.pasien_hd === true || String(data.pasien_hd || '') === '1'
+      || (!dariRequestLokal && adaDializer && String(data.dializer_single_use) === '1')
+    if (!pasienHD) {
+      if (!dariRequestLokal) return false
+      formKlaim.pasien_hd = false
+      formKlaim.dializer_single_use = '1'
+      return true
+    }
+    formKlaim.pasien_hd = true
+    formKlaim.dializer_single_use = String(data.dializer_single_use) === '0' ? '0' : '1'
+    if (Object.prototype.hasOwnProperty.call(data, 'kantong_darah')) {
+      formKlaim.kantong_darah = String(data.kantong_darah)
+    }
+    return true
+  }
+
+  function ubahStatusPasienHD(aktif) {
+    formKlaim.pasien_hd = aktif
+    if (aktif) return
+    formKlaim.dializer_single_use = '1'
+    formKlaim.kantong_darah = '0'
+  }
+
+  function bukaModalPersalinan() {
+    persalinanAktifSebelumModal.value = formKlaim.tampilkan_persalinan
+    draftPersalinan.value = JSON.parse(JSON.stringify(formKlaim.persalinan || buatPersalinanKosong()))
+    jumlahDeliveryPersalinan.value = draftPersalinan.value.delivery?.length || 1
+    modalPersalinan.value = true
+  }
+
+  function ubahStatusPersalinan(aktif) {
+    if (aktif) {
+      persalinanAktifSebelumModal.value = false
+      formKlaim.tampilkan_persalinan = true
+      draftPersalinan.value = JSON.parse(JSON.stringify(formKlaim.persalinan || buatPersalinanKosong()))
+      jumlahDeliveryPersalinan.value = draftPersalinan.value.delivery?.length || 1
+      modalPersalinan.value = true
+      return
+    }
+    formKlaim.tampilkan_persalinan = false
+    formKlaim.persalinan = buatPersalinanKosong()
+  }
+
+  function batalPersalinan() {
+    modalPersalinan.value = false
+    if (!persalinanAktifSebelumModal.value) formKlaim.tampilkan_persalinan = false
+  }
+
+  function simpanPersalinan() {
+    const hasil = normalisasiPersalinan(draftPersalinan.value, jumlahDeliveryPersalinan.value)
+    if (!hasil) {
+      notifikasi.peringatan('Lengkapi seluruh parameter persalinan dengan nilai yang valid.', 'Data Persalinan Belum Lengkap')
+      return
+    }
+    formKlaim.persalinan = hasil
+    formKlaim.tampilkan_persalinan = true
+    modalPersalinan.value = false
+  }
   
   const opsiJenisRawatKlaim = [
     { label: 'Rawat Inap', value: '1' },
@@ -204,6 +461,19 @@ export function useIdrg(props) {
     const daftar = responseIdrgTerakhir.value?.topup_options
     return Array.isArray(daftar) ? daftar : []
   })
+
+  const topupIdrgTerpasang = computed(() => {
+    const daftar = responseIdrgTerakhir.value?.topup
+    return Array.isArray(daftar) ? daftar : []
+  })
+
+  const bisaProsesTopupIdrg = computed(() => pilihanTopupIdrg.value.length > 0 && !idrgSudahFinal.value)
+
+  const idrgBisaFinal = computed(() => idrgGroupingValid.value && errorTopupIdrg.value.length === 0)
+
+  function errorTopupUntuk(kode) {
+    return errorTopupIdrg.value.find((item) => String(item?.code) === String(kode))?.error || ''
+  }
   
   const statusIdrgEclaim = computed(() => {
     return String(responseIdrgTerakhir.value?.status_cd || responseIdrgTerakhir.value?.status || '').toLowerCase()
@@ -259,7 +529,7 @@ export function useIdrg(props) {
   const bolehBukaInacbg = computed(() => idrgSudahFinal.value)
   
   const idrgBisaEditUlang = computed(() => {
-    return idrgSudahFinal.value
+    return idrgSudahFinal.value && !klaimSudahFinal.value
   })
   
   const inacbgSudahFinal = computed(() => {
@@ -284,6 +554,16 @@ export function useIdrg(props) {
   
   const codingInacbgTidakValid = computed(() => {
     return [...diagnosaInacbg.value, ...prosedurInacbg.value].filter((item) => String(item?.validcode ?? '1') === '0')
+  })
+
+  const codingIdrgTidakValid = computed(() => {
+    const tidakValid = (item, index) => item?.valid === false
+      || String(item?.validcode ?? '1') === '0'
+      || (index === 0 && item?.boleh_utama === false)
+    return [
+      ...diagnosa.value.filter(tidakValid),
+      ...prosedur.value.filter(tidakValid),
+    ]
   })
   
   const idrgGroupingFinal = computed(() => {
@@ -329,9 +609,8 @@ export function useIdrg(props) {
     const specialRows = daftarSpecialCmgTampil(data)
     const subAcute = angkaDariNilai(data.sub_acute_tariff || data.sub_acute || 0)
     const chronic = angkaDariNilai(data.chronic_tariff || data.chronic || 0)
-    const tarifUtama = angkaDariNilai(data.tariff || data.base_tariff || 0)
-    const totalSpecial = specialRows.reduce((total, item) => total + angkaDariNilai(item.tariff), 0)
-    const total = angkaDariNilai(data.total_tarif || data.total_claim || data.total_klaim || 0) || (tarifUtama + totalSpecial + subAcute + chronic)
+    const tarifDasar = angkaDariNilai(data.base_tariff || data.tariff || 0)
+    const totalKlaim = angkaDariNilai(data.tariff || data.total_tarif || data.total_claim || data.total_klaim || data.base_tariff || 0)
     const petugas = props.user?.name || props.user?.username || 'Petugas'
     const waktu = waktuGroupingInacbg.value || waktuIndoLengkap(new Date())
     const kelas = String(data.kelas || dataKlaimEclaim.value?.kelas || '').replace('_', ' ').toUpperCase()
@@ -340,11 +619,11 @@ export function useIdrg(props) {
       info: `${petugas} @ ${waktu}${data.inacbg_version ? ` - Versi Grouper: ${data.inacbg_version}` : ''}${kelas ? ` • ${kelas}` : ''}`,
       kode: cbg.code || data.cbg_code || '-',
       deskripsi: cbg.description || data.cbg_description || '-',
-      tarifUtama,
+      tarifDasar,
+      totalKlaim,
       subAcute,
       chronic,
       specialRows,
-      total,
       status: data.status_cd || data.status || 'normal',
     }
   })
@@ -367,6 +646,41 @@ export function useIdrg(props) {
     const kode = String(hasilGroupingInacbgTabel.value.kode || '').toUpperCase()
     const deskripsi = String(hasilGroupingInacbgTabel.value.deskripsi || '').toUpperCase()
     return kode.startsWith('X-') || deskripsi.includes('FAILED') || deskripsi.includes('ERROR')
+  })
+
+  const inacbgHasilGroupingSiap = computed(() => {
+    return Boolean(responseInacbgTerakhir.value)
+      && !inacbgGroupingGagal.value
+      && !inacbgGroupingFinal.value
+  })
+
+  const inacbgGroupingTerkunci = computed(() => {
+    return inacbgSudahFinal.value
+      || (inacbgHasilGroupingSiap.value && !sedangEditGroupingInacbg.value)
+  })
+
+  const inacbgBisaFinal = computed(() => {
+    return inacbgHasilGroupingSiap.value && !sedangEditGroupingInacbg.value
+  })
+
+  const idrgGroupingGagal = computed(() => {
+    const data = responseIdrgTerakhir.value || {}
+    const kode = String(data.drg_code || data.drg || '').toUpperCase()
+    const teks = [
+      data.status_cd,
+      data.status,
+      data.mdc_description,
+      data.mdc_desc,
+      data.drg_description,
+      data.drg_desc,
+      data.description,
+    ].join(' ').toUpperCase()
+    return kode.startsWith('X-') || ['FAILED', 'ERROR', 'UNGROUP', 'UNRELATED', 'GAGAL'].some((penanda) => teks.includes(penanda))
+  })
+
+  const idrgGroupingValid = computed(() => {
+    if (!responseIdrgTerakhir.value || idrgGroupingGagal.value) return false
+    return Boolean(String(responseIdrgTerakhir.value?.drg_code || responseIdrgTerakhir.value?.drg || '').trim())
   })
   
   onMounted(muatDaftar)
@@ -413,6 +727,7 @@ export function useIdrg(props) {
       const data = await idrgData(props.token, {
         tanggal: filter.tanggal,
         jenis_rawat: filter.jenis_rawat,
+        status_bayar: filter.status_bayar,
         cari: filter.cari,
         page: paginasi.value.halaman,
         limit: paginasi.value.batas,
@@ -465,8 +780,11 @@ export function useIdrg(props) {
     prosedurInacbg.value = []
     hasilProses.value = null
     hasilGroupingIdrg.value = null
+    pilihanTopupIdrg.value = []
+    errorTopupIdrg.value = []
     hasilGroupingInacbg.value = null
     opsiSpecialCmg.value = []
+    sedangEditGroupingInacbg.value = false
     kategoriSpecialCmg.forEach((tipe) => { pilihanSpecialCmg[tipe] = '' })
     dataKlaimEclaim.value = null
     waktuGroupingIdrg.value = ''
@@ -481,6 +799,7 @@ export function useIdrg(props) {
     }
     if (pasien?.no_sep) {
       await muatDataKlaimEclaim({ diam: true, bukaTabJikaAda: true })
+      await muatCodingKlaimTersimpan()
     }
   }
   
@@ -504,10 +823,46 @@ export function useIdrg(props) {
       ])
       diagnosa.value = hasilDiagnosa?.data?.diagnosa ?? []
       prosedur.value = hasilProsedur?.data?.prosedur ?? []
+      validasiInputDiagnosa.value = {}
+      validasiInputProsedur.value = {}
     } catch (error) {
       notifikasi.gagal(error.message || 'Coding pasien tidak dapat dimuat.')
     } finally {
       loadingDetail.value = false
+    }
+  }
+
+  async function muatCodingKlaimTersimpan() {
+    if (!props.token || !pasienTerpilih.value?.no_sep) return
+
+    try {
+      const query = new URLSearchParams({ no_sep: pasienTerpilih.value.no_sep }).toString()
+      const hasil = await request(`/api/idrg/coding-klaim?${query}`, {
+        headers: { Authorization: `Bearer ${props.token}` },
+      })
+      const coding = hasil || {}
+      if (!dataKlaimFormDipulihkan) terapkanFormKlaimTersimpan(coding.data_klaim)
+      terapkanStatusHDTersimpan(coding.data_klaim, true)
+      if (coding.idrg?.ada_diagnosa) diagnosa.value = coding.idrg.diagnosa || []
+      if (coding.idrg?.ada_prosedur) prosedur.value = coding.idrg.prosedur || []
+      if (coding.inacbg?.ada_diagnosa) {
+        diagnosaInacbg.value = (coding.inacbg.diagnosa || []).map((item) => normalisasiCodingInacbg(item, 'diagnosa'))
+      }
+      if (coding.inacbg?.ada_prosedur) {
+        prosedurInacbg.value = (coding.inacbg.prosedur || []).map((item) => normalisasiCodingInacbg(item, 'prosedur'))
+      }
+      if (Array.isArray(coding.opsi_special_cmg)) {
+        coding.opsi_special_cmg.forEach((item) => tambahOpsiSpecialCmg(item))
+      }
+      terapkanPilihanSpecialCmgTersimpan(coding.special_cmg)
+      if (!formKlaim.tampilkan_apgar) terapkanApgarTersimpan(coding.apgar)
+      if (!formKlaim.tampilkan_persalinan) terapkanPersalinanTersimpan(coding.persalinan)
+      validasiInputDiagnosa.value = {}
+      validasiInputProsedur.value = {}
+      validasiInputDiagnosaInacbg.value = {}
+      validasiInputProsedurInacbg.value = {}
+    } catch (error) {
+      notifikasi.peringatan(error.message || 'Coding klaim tersimpan tidak dapat dimuat; daftar dari SIMRS tetap ditampilkan.')
     }
   }
   
@@ -516,26 +871,70 @@ export function useIdrg(props) {
     diagnosa.value.splice(index, 1)
     if (diagnosa.value.length > 0) diagnosa.value[0].status = 'Primary'
     activeSubstitusiDiagnosa.value = null
+    validasiInputDiagnosa.value = {}
   }
   function hapusProsedur(index) {
     if (idrgSudahFinal.value) return
     prosedur.value.splice(index, 1)
     activeSubstitusiProsedur.value = null
+    validasiInputProsedur.value = {}
+  }
+
+  function tambahDiagnosa() {
+    if (idrgSudahFinal.value) return
+    diagnosa.value.push({
+      kd_diag: '',
+      nm_diag: '',
+      status: diagnosa.value.length === 0 ? 'Primary' : 'Secondary',
+      valid: false,
+      validcode: '0',
+      boleh_utama: true,
+      pesan: 'Pilih kode diagnosis dari hasil pencarian.',
+    })
+    bukaEditorDiagnosa(diagnosa.value.length - 1)
+  }
+
+  function tambahProsedur() {
+    if (idrgSudahFinal.value) return
+    prosedur.value.push({
+      kd_prosedur: '',
+      nm_prosedur: '',
+      multiplicity: 1,
+      setting: 1,
+      valid: false,
+      validcode: '0',
+      boleh_utama: true,
+      pesan: 'Pilih kode prosedur dari hasil pencarian.',
+    })
+    bukaEditorProsedur(prosedur.value.length - 1)
   }
   
   const searchHasilDiagnosa = ref([])
   const activeSubstitusiDiagnosa = ref(null)
   const substitusiKeyword = ref('')
   const debounceTimeout = ref(null)
+  const loadingPencarian = ref('')
+  let urutanPencarian = 0
   
   const searchHasilProsedur = ref([])
   const activeSubstitusiProsedur = ref(null)
   const searchHasilDiagnosaInacbg = ref([])
   const searchHasilProsedurInacbg = ref([])
+  const validasiInputDiagnosa = ref({})
+  const validasiInputProsedur = ref({})
+  const validasiInputDiagnosaInacbg = ref({})
+  const validasiInputProsedurInacbg = ref({})
   const substitusiDiagnosaInacbg = ref(null)
   const substitusiProsedurInacbg = ref(null)
   const activeSubstitusiDiagnosaInacbg = ref(null)
   const activeSubstitusiProsedurInacbg = ref(null)
+
+  function aturValidasiInput(target, index, pesan = '') {
+    const berikut = { ...target.value }
+    if (pesan) berikut[index] = pesan
+    else delete berikut[index]
+    target.value = berikut
+  }
   
   async function muatCodingIdrg(jenis) {
     if (!props.token || !pasienTerpilih.value || loadingCodingIdrg.value || idrgSudahFinal.value) return
@@ -545,10 +944,12 @@ export function useIdrg(props) {
       if (jenis === 'diagnosa') {
         const hasil = await idrgDiagnosa(props.token, pasienTerpilih.value.no_rawat)
         diagnosa.value = hasil?.data?.diagnosa ?? []
+        validasiInputDiagnosa.value = {}
         return
       }
       const hasil = await idrgProsedur(props.token, pasienTerpilih.value.no_rawat)
       prosedur.value = hasil?.data?.prosedur ?? []
+      validasiInputProsedur.value = {}
     } catch (error) {
       notifikasi.gagal(error.message || `Coding ${jenis} pasien tidak dapat dimuat.`)
     } finally {
@@ -558,6 +959,8 @@ export function useIdrg(props) {
   
   async function onSearchProsedur(event) {
     if (debounceTimeout.value) clearTimeout(debounceTimeout.value)
+    const urutan = ++urutanPencarian
+    loadingPencarian.value = 'idrg-prosedur'
     debounceTimeout.value = setTimeout(async () => {
       try {
         const res = await prosesIdrg(props.token, { 
@@ -570,6 +973,8 @@ export function useIdrg(props) {
         searchHasilProsedur.value = hasilPencarianEclaim(res)
       } catch (e) {
         searchHasilProsedur.value = []
+      } finally {
+        if (urutan === urutanPencarian) loadingPencarian.value = ''
       }
     }, 400)
   }
@@ -578,13 +983,21 @@ export function useIdrg(props) {
     if (idrgSudahFinal.value) return
     const pilihan = event?.value
     if (!pilihan?.kode || !prosedur.value[index]) return
-    prosedur.value[index].kd_prosedur = pilihan.kode
-    prosedur.value[index].nm_prosedur = pilihan.deskripsi
+    if (pilihan.valid === false || String(pilihan.validcode ?? '1') === '0' || (index === 0 && pilihan.boleh_utama === false)) {
+      const pesan = pilihan.pesan || `Prosedur ${pilihan.kode} tidak valid pada posisi ini.`
+      aturValidasiInput(validasiInputProsedur, index, pesan)
+      notifikasi.peringatan(pesan, 'ICD-9-CM IM Tidak Valid')
+      return
+    }
+    Object.assign(prosedur.value[index], pilihan, { kd_prosedur: pilihan.kode, nm_prosedur: pilihan.deskripsi })
+    aturValidasiInput(validasiInputProsedur, index)
     activeSubstitusiProsedur.value = null
   }
   
   async function onSearchDiagnosa(event) {
     if (debounceTimeout.value) clearTimeout(debounceTimeout.value)
+    const urutan = ++urutanPencarian
+    loadingPencarian.value = 'idrg-diagnosa'
     debounceTimeout.value = setTimeout(async () => {
       try {
         const res = await prosesIdrg(props.token, { 
@@ -597,6 +1010,8 @@ export function useIdrg(props) {
         searchHasilDiagnosa.value = hasilPencarianEclaim(res)
       } catch (e) {
         searchHasilDiagnosa.value = []
+      } finally {
+        if (urutan === urutanPencarian) loadingPencarian.value = ''
       }
     }, 400)
   }
@@ -605,27 +1020,51 @@ export function useIdrg(props) {
     if (idrgSudahFinal.value) return
     const pilihan = event?.value
     if (!pilihan?.kode || !diagnosa.value[index]) return
+    if (pilihan.valid === false || String(pilihan.validcode ?? '1') === '0' || (index === 0 && pilihan.boleh_utama === false)) {
+      const pesan = pilihan.pesan || `Diagnosis ${pilihan.kode} tidak valid pada posisi ini.`
+      aturValidasiInput(validasiInputDiagnosa, index, pesan)
+      notifikasi.peringatan(pesan, 'ICD-10 IM Tidak Valid')
+      return
+    }
     const kodePilihan = String(pilihan.kode).trim().toUpperCase()
     const sudahAda = diagnosa.value.some((item, posisi) => {
       return posisi !== index && String(item.kd_diag || '').trim().toUpperCase() === kodePilihan
     })
     if (sudahAda) {
       substitusiKeyword.value = ''
-      notifikasi.peringatan(`Diagnosis ${pilihan.kode} sudah ada pada daftar pasien.`, 'Duplikat Diagnosa')
+      const pesan = `Diagnosis ${pilihan.kode} sudah ada pada daftar pasien.`
+      aturValidasiInput(validasiInputDiagnosa, index, pesan)
+      notifikasi.peringatan(pesan, 'Duplikat Diagnosa')
       return
     }
-    diagnosa.value[index].kd_diag = pilihan.kode
-    diagnosa.value[index].nm_diag = pilihan.deskripsi
+    Object.assign(diagnosa.value[index], pilihan, { kd_diag: pilihan.kode, nm_diag: pilihan.deskripsi })
+    aturValidasiInput(validasiInputDiagnosa, index)
     activeSubstitusiDiagnosa.value = null
   }
   
   function setPrimaryDiagnosa(index) {
     if (idrgSudahFinal.value) return
     if (index === 0) return
+    if (diagnosa.value[index]?.boleh_utama === false) {
+      notifikasi.peringatan(diagnosa.value[index]?.pesan || 'Kode ini tidak dapat menjadi diagnosis utama.', 'Diagnosis Utama Tidak Valid')
+      return
+    }
     const item = diagnosa.value.splice(index, 1)[0]
     diagnosa.value.unshift(item)
     diagnosa.value.forEach((d, i) => d.status = i === 0 ? 'Primary' : 'Secondary')
     activeSubstitusiDiagnosa.value = null
+    validasiInputDiagnosa.value = {}
+  }
+
+  function tambahSettingProsedur(index) {
+    if (idrgSudahFinal.value || !prosedur.value[index]) return
+    const sumber = prosedur.value[index]
+    const jumlahSetting = prosedur.value.filter((item) => item.kd_prosedur === sumber.kd_prosedur).length
+    prosedur.value.splice(index + 1, 0, {
+      ...sumber,
+      multiplicity: 1,
+      setting: jumlahSetting + 1,
+    })
   }
   
   function aksiInacbg(aksi) {
@@ -644,6 +1083,32 @@ export function useIdrg(props) {
     activeSubstitusiProsedur.value = activeSubstitusiProsedur.value === index ? null : index
     activeSubstitusiDiagnosa.value = null
     substitusiKeyword.value = ''
+  }
+
+  function batalkanPencarian() {
+    if (debounceTimeout.value) clearTimeout(debounceTimeout.value)
+    debounceTimeout.value = null
+    urutanPencarian += 1
+    loadingPencarian.value = ''
+  }
+
+  function batalEditorDiagnosa(index) {
+    if (!String(diagnosa.value[index]?.kd_diag || '').trim()) {
+      diagnosa.value.splice(index, 1)
+      if (diagnosa.value.length > 0) diagnosa.value[0].status = 'Primary'
+    }
+    activeSubstitusiDiagnosa.value = null
+    substitusiKeyword.value = ''
+    validasiInputDiagnosa.value = {}
+    batalkanPencarian()
+  }
+
+  function batalEditorProsedur(index) {
+    if (!String(prosedur.value[index]?.kd_prosedur || '').trim()) prosedur.value.splice(index, 1)
+    activeSubstitusiProsedur.value = null
+    substitusiKeyword.value = ''
+    validasiInputProsedur.value = {}
+    batalkanPencarian()
   }
   
   function pilihTabDetail(tab) {
@@ -677,6 +1142,8 @@ export function useIdrg(props) {
   
     diagnosaInacbg.value = (daftarDiagnosa || []).map((item) => normalisasiCodingInacbg(item, 'diagnosa'))
     prosedurInacbg.value = (daftarProsedur || []).map((item) => normalisasiCodingInacbg(item, 'prosedur'))
+    validasiInputDiagnosaInacbg.value = {}
+    validasiInputProsedurInacbg.value = {}
     return true
   }
   
@@ -685,11 +1152,13 @@ export function useIdrg(props) {
     if (!Array.isArray(daftar)) return false
     if (jenis === 'diagnosa') diagnosaInacbg.value = daftar.map((item) => normalisasiCodingInacbg(item, jenis))
     else prosedurInacbg.value = daftar.map((item) => normalisasiCodingInacbg(item, jenis))
+    if (jenis === 'diagnosa') validasiInputDiagnosaInacbg.value = {}
+    else validasiInputProsedurInacbg.value = {}
     return true
   }
   
   async function muatCodingInacbg(jenis) {
-    if (!pasienTerpilih.value?.no_sep || loadingCodingInacbg.value || inacbgSudahFinal.value) return
+    if (!pasienTerpilih.value?.no_sep || loadingCodingInacbg.value || inacbgGroupingTerkunci.value) return
     const aksi = jenis === 'diagnosa' ? 'inacbg_diagnosa_get' : 'inacbg_procedure_get'
     loadingCodingInacbg.value = jenis
     try {
@@ -715,7 +1184,7 @@ export function useIdrg(props) {
   }
   
   async function importIdrgKeInacbg() {
-    if (!pasienTerpilih.value?.no_sep || loadingImportInacbg.value || inacbgSudahFinal.value) return
+    if (!pasienTerpilih.value?.no_sep || loadingImportInacbg.value || inacbgGroupingTerkunci.value) return
   
     loadingImportInacbg.value = true
     try {
@@ -767,23 +1236,31 @@ export function useIdrg(props) {
   }
   
   function hasilPencarianEclaim(res) {
-    const daftar = res?.hasil?.data?.data
+    const wadah = res?.hasil?.data?.data
       || res?.hasil?.data
       || res?.hasil?.response?.data
       || res?.hasil?.raw?.data
       || res?.hasil?.raw?.response?.data
       || []
+    const daftar = Array.isArray(wadah) ? wadah : (wadah?.diagnosa || wadah?.prosedur || wadah?.procedure || [])
     if (!Array.isArray(daftar)) return []
   
     return daftar.map((item) => {
-      const deskripsi = Array.isArray(item) ? String(item[0] || '') : String(item?.display || item?.description || '')
-      const kode = Array.isArray(item) ? String(item[1] || '') : String(item?.code || item?.kode || '')
-      return { kode, deskripsi, label: `${kode} - ${deskripsi}` }
+      const deskripsi = Array.isArray(item) ? String(item[0] || '') : String(item?.display || item?.description || item?.nm_diag || item?.nm_prosedur || '')
+      const kode = Array.isArray(item) ? String(item[1] || '') : String(item?.code || item?.kode || item?.kd_diag || item?.kd_prosedur || '')
+      return {
+        ...item,
+        kode,
+        deskripsi,
+        label: `${kode} - ${deskripsi}${item?.penanda ? ` [${item.penanda}]` : ''}`,
+      }
     }).filter((item) => item.kode)
   }
   
   async function onSearchDiagnosaInacbg(event) {
     if (debounceTimeout.value) clearTimeout(debounceTimeout.value)
+    const urutan = ++urutanPencarian
+    loadingPencarian.value = 'inacbg-diagnosa'
     debounceTimeout.value = setTimeout(async () => {
       try {
         const res = await prosesIdrg(props.token, {
@@ -796,12 +1273,16 @@ export function useIdrg(props) {
         searchHasilDiagnosaInacbg.value = hasilPencarianEclaim(res)
       } catch {
         searchHasilDiagnosaInacbg.value = []
+      } finally {
+        if (urutan === urutanPencarian) loadingPencarian.value = ''
       }
     }, 350)
   }
   
   async function onSearchProsedurInacbg(event) {
     if (debounceTimeout.value) clearTimeout(debounceTimeout.value)
+    const urutan = ++urutanPencarian
+    loadingPencarian.value = 'inacbg-prosedur'
     debounceTimeout.value = setTimeout(async () => {
       try {
         const res = await prosesIdrg(props.token, {
@@ -814,21 +1295,31 @@ export function useIdrg(props) {
         searchHasilProsedurInacbg.value = hasilPencarianEclaim(res)
       } catch {
         searchHasilProsedurInacbg.value = []
+      } finally {
+        if (urutan === urutanPencarian) loadingPencarian.value = ''
       }
     }, 350)
   }
   
   function terapkanSubstitusiDiagnosaInacbg(index, event) {
-    if (inacbgSudahFinal.value) return
+    if (inacbgGroupingTerkunci.value) return
     const pilihan = event?.value
     if (!pilihan?.kode || !diagnosaInacbg.value[index]) return
+    if (pilihan.valid === false || String(pilihan.validcode ?? '1') === '0') {
+      const pesan = pilihan.pesan || pilihan.metadata?.message || `Diagnosis ${pilihan.kode} tidak berlaku di INA-CBG.`
+      aturValidasiInput(validasiInputDiagnosaInacbg, index, pesan)
+      notifikasi.peringatan(pesan, 'Diagnosis INA-CBG Tidak Valid')
+      return
+    }
     const kodePilihan = String(pilihan.kode).trim().toUpperCase()
     const sudahAda = diagnosaInacbg.value.some((item, posisi) => {
       return posisi !== index && String(item.code || '').trim().toUpperCase() === kodePilihan
     })
     if (sudahAda) {
       substitusiDiagnosaInacbg.value = null
-      notifikasi.peringatan(`Diagnosis ${pilihan.kode} sudah ada pada daftar pasien.`, 'Duplikat Diagnosa')
+      const pesan = `Diagnosis ${pilihan.kode} sudah ada pada daftar pasien.`
+      aturValidasiInput(validasiInputDiagnosaInacbg, index, pesan)
+      notifikasi.peringatan(pesan, 'Duplikat Diagnosa')
       return
     }
     diagnosaInacbg.value[index] = {
@@ -838,14 +1329,21 @@ export function useIdrg(props) {
       validcode: '1',
       metadata: { code: 200, message: 'Ok' },
     }
+    aturValidasiInput(validasiInputDiagnosaInacbg, index)
     substitusiDiagnosaInacbg.value = null
     activeSubstitusiDiagnosaInacbg.value = null
   }
   
   function terapkanSubstitusiProsedurInacbg(index, event) {
-    if (inacbgSudahFinal.value) return
+    if (inacbgGroupingTerkunci.value) return
     const pilihan = event?.value
     if (!pilihan?.kode || !prosedurInacbg.value[index]) return
+    if (pilihan.valid === false || String(pilihan.validcode ?? '1') === '0') {
+      const pesan = pilihan.pesan || pilihan.metadata?.message || `Prosedur ${pilihan.kode} tidak berlaku di INA-CBG.`
+      aturValidasiInput(validasiInputProsedurInacbg, index, pesan)
+      notifikasi.peringatan(pesan, 'Prosedur INA-CBG Tidak Valid')
+      return
+    }
     prosedurInacbg.value[index] = {
       ...prosedurInacbg.value[index],
       code: pilihan.kode,
@@ -853,41 +1351,89 @@ export function useIdrg(props) {
       validcode: '1',
       metadata: { code: 200, message: 'Ok' },
     }
+    aturValidasiInput(validasiInputProsedurInacbg, index)
     substitusiProsedurInacbg.value = null
     activeSubstitusiProsedurInacbg.value = null
   }
   
   function hapusDiagnosaInacbg(index) {
-    if (inacbgSudahFinal.value) return
+    if (inacbgGroupingTerkunci.value) return
     diagnosaInacbg.value.splice(index, 1)
     activeSubstitusiDiagnosaInacbg.value = null
+    validasiInputDiagnosaInacbg.value = {}
   }
   
   function hapusProsedurInacbg(index) {
-    if (inacbgSudahFinal.value) return
+    if (inacbgGroupingTerkunci.value) return
     prosedurInacbg.value.splice(index, 1)
     activeSubstitusiProsedurInacbg.value = null
+    validasiInputProsedurInacbg.value = {}
+  }
+
+  function tambahDiagnosaInacbg() {
+    if (inacbgGroupingTerkunci.value) return
+    diagnosaInacbg.value.push({
+      code: '',
+      display: '',
+      validcode: '0',
+      metadata: { message: 'Pilih kode diagnosis' },
+    })
+    bukaEditorDiagnosaInacbg(diagnosaInacbg.value.length - 1)
+  }
+
+  function tambahProsedurInacbg() {
+    if (inacbgGroupingTerkunci.value) return
+    prosedurInacbg.value.push({
+      code: '',
+      display: '',
+      validcode: '0',
+      multiplicity: 1,
+      metadata: { message: 'Pilih kode prosedur' },
+    })
+    bukaEditorProsedurInacbg(prosedurInacbg.value.length - 1)
   }
   
   function setPrimaryDiagnosaInacbg(index) {
-    if (inacbgSudahFinal.value || index === 0) return
+    if (inacbgGroupingTerkunci.value || index === 0) return
     const item = diagnosaInacbg.value.splice(index, 1)[0]
     diagnosaInacbg.value.unshift(item)
     activeSubstitusiDiagnosaInacbg.value = null
+    validasiInputDiagnosaInacbg.value = {}
   }
   
   function bukaEditorDiagnosaInacbg(index) {
-    if (inacbgSudahFinal.value) return
+    if (inacbgGroupingTerkunci.value) return
     activeSubstitusiDiagnosaInacbg.value = activeSubstitusiDiagnosaInacbg.value === index ? null : index
     activeSubstitusiProsedurInacbg.value = null
     substitusiDiagnosaInacbg.value = null
   }
   
   function bukaEditorProsedurInacbg(index) {
-    if (inacbgSudahFinal.value) return
+    if (inacbgGroupingTerkunci.value) return
     activeSubstitusiProsedurInacbg.value = activeSubstitusiProsedurInacbg.value === index ? null : index
     activeSubstitusiDiagnosaInacbg.value = null
     substitusiProsedurInacbg.value = null
+  }
+
+  function batalEditorDiagnosaInacbg(index) {
+    if (!String(diagnosaInacbg.value[index]?.code || '').trim()) diagnosaInacbg.value.splice(index, 1)
+    activeSubstitusiDiagnosaInacbg.value = null
+    substitusiDiagnosaInacbg.value = null
+    validasiInputDiagnosaInacbg.value = {}
+    batalkanPencarian()
+  }
+
+  function batalEditorProsedurInacbg(index) {
+    if (!String(prosedurInacbg.value[index]?.code || '').trim()) prosedurInacbg.value.splice(index, 1)
+    activeSubstitusiProsedurInacbg.value = null
+    substitusiProsedurInacbg.value = null
+    validasiInputProsedurInacbg.value = {}
+    batalkanPencarian()
+  }
+
+  function bukaEditGroupingInacbg() {
+    if (!inacbgHasilGroupingSiap.value || inacbgSudahFinal.value) return
+    sedangEditGroupingInacbg.value = true
   }
   
   async function jalankanProses(aksi) {
@@ -897,8 +1443,37 @@ export function useIdrg(props) {
     if (!pasienTerpilih.value || loadingProses.value === aksi) {
       return
     }
+
+    if (aksi === 'atur_data_klaim' && formKlaim.tampilkan_apgar && !apgarLengkap(formKlaim.apgar)) {
+      notifikasi.peringatan('Lengkapi seluruh skor APGAR sebelum Set Data Klaim.', 'APGAR Belum Lengkap')
+      bukaModalApgar()
+      return
+    }
+    if (aksi === 'atur_data_klaim' && formKlaim.tampilkan_persalinan && !persalinanLengkap(formKlaim.persalinan, formKlaim.persalinan?.delivery?.length)) {
+      notifikasi.peringatan('Lengkapi seluruh parameter persalinan sebelum Set Data Klaim.', 'Data Persalinan Belum Lengkap')
+      bukaModalPersalinan()
+      return
+    }
   
     if (idrgSudahFinal.value && ['idrg_diagnosa_set', 'idrg_procedure_set', 'grouping_idrg', 'grouping_idrg_stage_1', 'grouping_idrg_stage_2', 'final_idrg'].includes(aksi)) {
+      return
+    }
+
+    if (aksi === 'grouping_idrg' && codingIdrgTidakValid.value.length > 0) {
+      notifikasi.gagal('Masih ada diagnosis/prosedur IDRG yang berupa header atau tidak boleh menjadi kode utama.', 'Coding IDRG Belum Valid')
+      return
+    }
+
+    if (aksi === 'final_idrg' && !idrgBisaFinal.value) {
+      const pesan = errorTopupIdrg.value.length
+        ? 'Top-up IDRG yang dipilih belum berhasil. Perbaiki pilihan dan proses ulang sebelum Final IDRG.'
+        : 'Final IDRG hanya tersedia setelah Grouping menghasilkan DRG yang valid.'
+      notifikasi.peringatan(pesan, 'Final IDRG Belum Tersedia')
+      return
+    }
+
+    if (aksi === 'reedit_idrg' && (!idrgBisaEditUlang.value || klaimSudahFinal.value)) {
+      notifikasi.peringatan('Edit Ulang IDRG tidak tersedia setelah Final Klaim.', 'Proses Dikunci')
       return
     }
   
@@ -908,6 +1483,11 @@ export function useIdrg(props) {
   
     if (aksi === 'final_klaim' && (!inacbgSudahFinal.value || klaimSudahFinal.value)) {
       notifikasi.peringatan('Final INA-CBG harus berhasil dan klaim belum boleh berstatus final.', 'Final Klaim Belum Tersedia')
+      return
+    }
+
+    if (aksi === 'final_inacbg' && !inacbgBisaFinal.value) {
+      notifikasi.peringatan('Selesaikan Grouping Ulang terlebih dahulu sebelum Final INA-CBG.', 'Grouping Belum Dikunci')
       return
     }
   
@@ -932,6 +1512,8 @@ export function useIdrg(props) {
       }
     }
   
+    const pilihanSpecialCmgTerkirim = aksi === 'grouping_inacbg' ? snapshotPilihanSpecialCmg() : null
+    const pilihanTopupTerkirim = aksi === 'grouping_idrg_stage_2' ? [...pilihanTopupIdrg.value] : []
     loadingProses.value = aksi
     try {
       const hasil = await prosesIdrg(props.token, {
@@ -945,6 +1527,19 @@ export function useIdrg(props) {
       const sukses = prosesBerhasil(hasil)
       terapkanHasilGroupingIdrg(hasil)
       terapkanHasilGroupingInacbg(hasil)
+      if (aksi === 'grouping_idrg') errorTopupIdrg.value = []
+      if (aksi === 'grouping_idrg_stage_2') {
+        errorTopupIdrg.value = ekstrakErrorTopupIdrg(hasil)
+        if (sukses) {
+          const terpasang = new Set(topupIdrgTerpasang.value.map((item) => String(item?.code)))
+          pilihanTopupTerkirim.forEach((kode) => {
+            if (!terpasang.has(String(kode))) {
+              errorTopupIdrg.value.push({ code: kode, error: 'Kode belum terpasang pada hasil Stage 2.' })
+            }
+          })
+        }
+      }
+      if (sukses && pilihanSpecialCmgTerkirim) pertahankanPilihanSpecialCmg(pilihanSpecialCmgTerkirim)
       if (!sukses && hasilKlaimSudahFinal(hasil)) {
         await tandaiCodingSudahFinal(aksi)
         return
@@ -970,9 +1565,17 @@ export function useIdrg(props) {
       }
       if (sukses && aksi === 'idrg_ke_inacbg') {
         pasienTerpilih.value.status_klaim = 'import_idrg'
+        sedangEditGroupingInacbg.value = true
         terapkanHasilImportInacbg(hasil)
       }
-      if (sukses && ['grouping_inacbg', 'grouping_inacbg_stage_2'].includes(aksi)) pasienTerpilih.value.status_klaim = 'grouping_inacbg'
+      if (sukses && ['grouping_inacbg', 'grouping_inacbg_stage_2'].includes(aksi)) {
+        pasienTerpilih.value.status_klaim = 'grouping_inacbg'
+        sedangEditGroupingInacbg.value = inacbgGroupingGagal.value
+        if (!inacbgGroupingGagal.value) {
+          activeSubstitusiDiagnosaInacbg.value = null
+          activeSubstitusiProsedurInacbg.value = null
+        }
+      }
       if (sukses && aksi === 'final_inacbg') {
         pasienTerpilih.value.status_klaim = 'final_inacbg'
         if (hasilGroupingInacbg.value) hasilGroupingInacbg.value = { ...hasilGroupingInacbg.value, status_cd: 'final' }
@@ -980,6 +1583,7 @@ export function useIdrg(props) {
       if (sukses && aksi === 'reedit_inacbg') {
         loadingProses.value = ''
         pasienTerpilih.value.status_klaim = 'grouping_inacbg'
+        sedangEditGroupingInacbg.value = true
         if (responseInacbgTerakhir.value) {
           hasilGroupingInacbg.value = { ...responseInacbgTerakhir.value, status_cd: 'normal', status: 'normal' }
         }
@@ -1300,6 +1904,11 @@ export function useIdrg(props) {
     if (!responseIdrg) return null
   
     hasilGroupingIdrg.value = responseIdrg
+    if (Array.isArray(responseIdrg.topup) && responseIdrg.topup.length > 0) {
+      pilihanTopupIdrg.value = responseIdrg.topup.map((item) => String(item.code)).filter(Boolean)
+    } else if (hasil?.aksi === 'grouping_idrg' && Array.isArray(responseIdrg.topup_options)) {
+      pilihanTopupIdrg.value = []
+    }
     waktuGroupingIdrg.value = waktuIndoLengkap(new Date())
     return responseIdrg
   }
@@ -1319,17 +1928,78 @@ export function useIdrg(props) {
     hasilGroupingInacbg.value = responseInacbg
     if (Array.isArray(responseInacbg.special_cmg)) {
       responseInacbg.special_cmg.forEach((item) => {
-        if (kategoriSpecialCmg.includes(item?.type)) pilihanSpecialCmg[item.type] = String(item?.code || '')
+        const opsiAktif = cariOpsiSpecialCmg(item, opsiSpecialCmg.value)
+        if (opsiAktif) pilihanSpecialCmg[opsiAktif.type] = opsiAktif.code
       })
     }
     waktuGroupingInacbg.value = waktuIndoLengkap(new Date())
     return responseInacbg
+  }
+
+  function kodeSpecialCmgKanonik(kode) {
+    const nilai = String(kode || '').trim()
+    const hasilStage2 = nilai.match(/^([a-z]{2})-(\d{2})-(?:i|ii|iii)(?:-(.+))?$/i)
+    const dasar = hasilStage2 ? `${hasilStage2[1]}${hasilStage2[2]}${hasilStage2[3] || ''}` : nilai
+    return dasar.replace(/[^a-z0-9]/gi, '').toUpperCase()
+  }
+
+  function teksSpecialCmgKanonik(teks) {
+    return String(teks || '').replace(/[^a-z0-9]/gi, '').toUpperCase()
+  }
+
+  function cariOpsiSpecialCmg(item, daftar = opsiSpecialCmg.value) {
+    const tipe = String(item?.type || '').trim()
+    const kode = kodeSpecialCmgKanonik(item?.code)
+    const deskripsi = teksSpecialCmgKanonik(item?.description)
+    return daftar.find((opsi) => {
+      if (tipe && opsi.type !== tipe) return false
+      return kodeSpecialCmgKanonik(opsi.code) === kode
+        || (deskripsi && teksSpecialCmgKanonik(opsi.description) === deskripsi)
+    })
+  }
+
+  function tambahOpsiSpecialCmg(item) {
+    const code = String(item?.code || '').trim()
+    const type = String(item?.type || '').trim()
+    if (!code || !kategoriSpecialCmg.includes(type)) return
+    if (opsiSpecialCmg.value.some((opsi) => opsi.type === type && opsi.code === code)) return
+    opsiSpecialCmg.value.push({ code, type, description: String(item?.description || code).trim() })
+  }
+
+  function terapkanPilihanSpecialCmgTersimpan(daftar) {
+    if (!Array.isArray(daftar)) return
+    daftar.forEach((code) => {
+      const opsi = cariOpsiSpecialCmg({ code })
+      if (opsi) pilihanSpecialCmg[opsi.type] = opsi.code
+    })
+  }
+
+  function snapshotPilihanSpecialCmg() {
+    return Object.fromEntries(kategoriSpecialCmg.map((tipe) => {
+      const code = String(pilihanSpecialCmg[tipe] || '').trim()
+      const opsi = opsiSpecialCmg.value.find((item) => item.type === tipe && item.code === code)
+      return [tipe, { code, opsi }]
+    }))
+  }
+
+  function pertahankanPilihanSpecialCmg(snapshot) {
+    kategoriSpecialCmg.forEach((tipe) => {
+      const pilihan = snapshot?.[tipe]
+      if (!pilihan?.code) return
+      const masihAda = opsiSpecialCmg.value.some((item) => item.type === tipe && item.code === pilihan.code)
+      if (!masihAda && pilihan.opsi) opsiSpecialCmg.value.push(pilihan.opsi)
+      pilihanSpecialCmg[tipe] = pilihan.code
+    })
   }
   
   function terapkanStatusDariDataKlaim(hasil) {
     const dataKlaim = hasil?.hasil?.response?.data || hasil?.hasil?.data?.data || hasil?.hasil?.data
     if (dataKlaim && typeof dataKlaim === 'object') {
       dataKlaimEclaim.value = dataKlaim
+      dataKlaimFormDipulihkan = terapkanFormKlaimTersimpan(dataKlaim)
+      terapkanStatusHDTersimpan(dataKlaim)
+      terapkanApgarTersimpan(dataKlaim.apgar)
+      terapkanPersalinanTersimpan(dataKlaim.persalinan)
     }
     const statusIdrg = dataKlaim?.grouper?.response_idrg?.status_cd
     const statusInacbg = dataKlaim?.grouper?.response_inacbg?.status_cd
@@ -1372,12 +2042,30 @@ export function useIdrg(props) {
   }
   
   function aksiKlaimDaftar(pasien) {
+    if (!pasien?.boleh_grouping) {
+      if (String(pasien?.status_bayar || '').toLowerCase() !== 'sudah bayar') return 'Belum Closing'
+      return pasien?.billing_tersedia ? 'Tarif Kosong' : 'Billing Kosong'
+    }
     const status = normalisasiStatusKlaim(pasien?.status_klaim)
     return status && status !== 'belum' ? 'Ulangi' : 'Grouping'
   }
   
   function kelasAksiKlaimDaftar(pasien) {
     return aksiKlaimDaftar(pasien) === 'Ulangi' ? 'warning' : ''
+  }
+
+  function tooltipAksiKlaimDaftar(pasien) {
+    const aksi = aksiKlaimDaftar(pasien)
+    if (aksi === 'Grouping') return 'Mulai menyiapkan data pasien untuk proses coding dan grouping IDRG.'
+    if (aksi === 'Ulangi') return 'Buka kembali klaim yang sudah pernah diproses untuk melihat atau melanjutkan tahap berikutnya.'
+    if (aksi === 'Belum Closing') return 'Billing belum ditutup. Ubah status pembayaran menjadi Sudah Bayar terlebih dahulu.'
+    if (aksi === 'Billing Kosong') return 'Status pembayaran sudah ditutup, tetapi rincian billing pasien belum tersedia.'
+    if (aksi === 'Tarif Kosong') return 'Billing tersedia, tetapi total tarif masih kosong. Periksa kembali rincian billing pasien.'
+    return pasien?.alasan_tidak_boleh_grouping || ''
+  }
+
+  function bolehPilihPasien(pasien) {
+    return pasien?.boleh_grouping === true
   }
   
   function labelTanggalPulang(pasien) {
@@ -1485,10 +2173,12 @@ export function useIdrg(props) {
   
     return kategori.map((tipe) => {
       const aktif = daftarAktif.find((item) => item.type === tipe)
+      const kodeDipilih = String(pilihanSpecialCmg[tipe] || '').trim()
+      const opsiDipilih = opsiSpecialCmg.value.find((item) => item.type === tipe && item.code === kodeDipilih)
       return {
         type: tipe,
-        code: aktif?.code || '-',
-        description: aktif?.description || 'None',
+        code: aktif?.code || kodeDipilih || '-',
+        description: aktif?.description || opsiDipilih?.description || 'None',
         tariff: angkaDariNilai(aktif?.tariff),
       }
     })
@@ -1533,6 +2223,17 @@ export function useIdrg(props) {
   
     return null
   }
+
+  function ekstrakErrorTopupIdrg(hasil) {
+    const kandidat = [hasil, hasil?.hasil, hasil?.hasil?.raw]
+    if (Array.isArray(hasil?.tahapan)) {
+      hasil.tahapan.forEach((tahap) => kandidat.push(tahap?.hasil, tahap?.hasil?.raw))
+    }
+    for (const item of kandidat) {
+      if (Array.isArray(item?.topup_error)) return item.topup_error
+    }
+    return []
+  }
   
   function ekstrakResponseInacbg(hasil) {
     const daftarKandidat = [
@@ -1543,7 +2244,6 @@ export function useIdrg(props) {
       hasil?.hasil?.response,
       hasil?.hasil?.response?.data,
       hasil?.hasil?.response?.data?.grouper,
-      dataKlaimEclaim.value?.grouper,
     ]
   
     if (Array.isArray(hasil?.tahapan)) {
@@ -1596,6 +2296,10 @@ export function useIdrg(props) {
         kandidat?.data?.special_cmg_option,
         kandidat?.response?.special_cmg_option,
         kandidat?.grouper?.special_cmg_option,
+        kandidat?.response_inacbg?.special_cmg_option,
+        kandidat?.data?.response_inacbg?.special_cmg_option,
+        kandidat?.response?.response_inacbg?.special_cmg_option,
+        kandidat?.grouper?.response_inacbg?.special_cmg_option,
       ]
       sumber.forEach((daftar) => {
         if (!Array.isArray(daftar)) return
@@ -1670,6 +2374,7 @@ export function useIdrg(props) {
   }
   
   function isiFormKlaim(pasien) {
+    dataKlaimFormDipulihkan = false
     const tanggalMasuk = pasien?.tgl_masuk || hariIni
     const tanggalPulang = pasien?.tgl_keluar || tanggalMasuk
     formKlaim.jaminan = 'JKN'
@@ -1688,6 +2393,8 @@ export function useIdrg(props) {
     formKlaim.birth_weight = '0'
     formKlaim.sistole = '110'
     formKlaim.diastole = '60'
+    formKlaim.pasien_hd = false
+    formKlaim.dializer_single_use = '1'
     formKlaim.kantong_darah = '0'
     formKlaim.alteplase_ind = '0'
     formKlaim.icu_indikator = false
@@ -1715,17 +2422,11 @@ export function useIdrg(props) {
     })
   
     formKlaim.tampilkan_apgar = false
-    formKlaim.apgar = {
-      menit_1: { appearance: 0, pulse: 0, grimace: 0, activity: 0, respiration: 0 },
-      menit_5: { appearance: 0, pulse: 0, grimace: 0, activity: 0, respiration: 0 }
-    }
+    formKlaim.apgar = buatApgarKosong()
+    modalApgar.value = false
     formKlaim.tampilkan_persalinan = false
-    formKlaim.persalinan = {
-      usia_kehamilan: '0', gravida: '0', partus: '0', abortus: '0', onset_kontraksi: 'spontan',
-      delivery: [
-        { delivery_sequence: '1', delivery_method: 'vaginal', delivery_dttm: '', letak_janin: 'kepala', kondisi: 'livebirth', use_manual: '0', use_forcep: '0', use_vacuum: '0', shk_spesimen_ambil: 'tidak', shk_lokasi: 'tumit', shk_alasan: '', shk_spesimen_dttm: '' }
-      ]
-    }
+    formKlaim.persalinan = buatPersalinanKosong()
+    modalPersalinan.value = false
   }
   
   function statusPulangEklaim(status) {
@@ -1758,6 +2459,7 @@ export function useIdrg(props) {
   
   function payloadKlaim(aksi = '') {
     const payload = { ...formKlaim, tarif_rs: { ...formTarifRS } }
+    if (!payload.pasien_hd) delete payload.dializer_single_use
     if (!payload.tampilkan_apgar) delete payload.apgar
     if (!payload.tampilkan_persalinan) delete payload.persalinan
     payload.ventilator_start_dttm = formatTanggalWaktu(payload.ventilator_start_dttm)
@@ -1772,6 +2474,7 @@ export function useIdrg(props) {
         .join('#') || '#'
     }
     if (aksi === 'grouping_idrg') payload.topup_codes = ''
+    if (aksi === 'grouping_idrg_stage_2') payload.topup_codes = pilihanTopupIdrg.value.join('#')
     return payload
   }
   return {
@@ -1782,6 +2485,7 @@ export function useIdrg(props) {
     loadingProses,
     loadingImportInacbg,
     loadingNewClaimOtomatis,
+    loadingPencarian,
     pasienTerpilih,
     menuSidebarAktif,
     tabAktif,
@@ -1791,12 +2495,22 @@ export function useIdrg(props) {
     diagnosaInacbg,
     prosedurInacbg,
     pilihanSpecialCmg,
+    modalApgar,
+    draftApgar,
+    komponenApgar,
+    opsiSkorApgar,
+    modalPersalinan,
+    draftPersalinan,
+    jumlahDeliveryPersalinan,
+    opsiOnsetKontraksi,
+    opsiDializer,
     daftarPasien,
     paginasi,
     filter,
     formKlaim,
     menuSidebar,
     opsiJenisRawat,
+    opsiStatusBayar,
     opsiKelasRawat,
     opsiKelasPelayanan,
     opsiCaraMasuk,
@@ -1809,11 +2523,33 @@ export function useIdrg(props) {
     responseIdrgTerakhir,
     responseInacbgTerakhir,
     opsiTopupIdrg,
+    pilihanTopupIdrg,
+    errorTopupIdrg,
+    topupIdrgTerpasang,
+    bisaProsesTopupIdrg,
+    idrgBisaFinal,
+    errorTopupUntuk,
+    totalApgar,
+    apgarLengkap,
+    bukaModalApgar,
+    ubahStatusApgar,
+    batalApgar,
+    simpanApgar,
+    persalinanLengkap,
+    bukaModalPersalinan,
+    ubahStatusPersalinan,
+    batalPersalinan,
+    simpanPersalinan,
+    ubahStatusPasienHD,
     idrgSudahFinal,
     bolehBukaIdrg,
     bolehBukaInacbg,
     idrgBisaEditUlang,
     inacbgSudahFinal,
+    sedangEditGroupingInacbg,
+    inacbgGroupingTerkunci,
+    inacbgHasilGroupingSiap,
+    inacbgBisaFinal,
     klaimSudahTerkirim,
     klaimSudahFinal,
     inacbgBisaEditUlang,
@@ -1824,6 +2560,9 @@ export function useIdrg(props) {
     opsiSpecialCmgPerKategori,
     adaOpsiSpecialCmg,
     inacbgGroupingGagal,
+    idrgGroupingGagal,
+    idrgGroupingValid,
+    codingIdrgTidakValid,
     terapkanFilter,
     gantiHalaman,
     toggleSidebar,
@@ -1832,6 +2571,8 @@ export function useIdrg(props) {
     muatCodingPasien,
     hapusDiagnosa,
     hapusProsedur,
+    tambahDiagnosa,
+    tambahProsedur,
     searchHasilDiagnosa,
     activeSubstitusiDiagnosa,
     substitusiKeyword,
@@ -1839,6 +2580,10 @@ export function useIdrg(props) {
     activeSubstitusiProsedur,
     searchHasilDiagnosaInacbg,
     searchHasilProsedurInacbg,
+    validasiInputDiagnosa,
+    validasiInputProsedur,
+    validasiInputDiagnosaInacbg,
+    validasiInputProsedurInacbg,
     substitusiDiagnosaInacbg,
     substitusiProsedurInacbg,
     activeSubstitusiDiagnosaInacbg,
@@ -1849,8 +2594,11 @@ export function useIdrg(props) {
     onSearchDiagnosa,
     applySubstitusi,
     setPrimaryDiagnosa,
+    tambahSettingProsedur,
     bukaEditorDiagnosa,
     bukaEditorProsedur,
+    batalEditorDiagnosa,
+    batalEditorProsedur,
     pilihTabDetail,
     muatCodingInacbg,
     importIdrgKeInacbg,
@@ -1860,9 +2608,14 @@ export function useIdrg(props) {
     terapkanSubstitusiProsedurInacbg,
     hapusDiagnosaInacbg,
     hapusProsedurInacbg,
+    tambahDiagnosaInacbg,
+    tambahProsedurInacbg,
     setPrimaryDiagnosaInacbg,
     bukaEditorDiagnosaInacbg,
     bukaEditorProsedurInacbg,
+    batalEditorDiagnosaInacbg,
+    batalEditorProsedurInacbg,
+    bukaEditGroupingInacbg,
     jalankanProses,
     parseTanggal,
     formatTanggal,
@@ -1874,6 +2627,8 @@ export function useIdrg(props) {
     kelasStatusKlaim,
     aksiKlaimDaftar,
     kelasAksiKlaimDaftar,
+    tooltipAksiKlaimDaftar,
+    bolehPilihPasien,
     labelTanggalPulang,
     labelJenisRawat,
     labelDiagnosa,

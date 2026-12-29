@@ -181,7 +181,7 @@ func main() {
 		UserKey:    bpjsConfig.UserKey,
 		BaseURL:    bpjsConfig.VClaimURL,
 	}), dataklaim.NewRepositoriDokter(simrsDB))
-	idrgRepositori := idrg.NewRepositori(simrsDB)
+	idrgRepositori := idrg.NewRepositori(simrsDB, db)
 	idrgHandler := idrghttp.NewHandler(idrgRepositori, idrg.NewLayanan(idrgRepositori, eklaimConfig))
 	kelolaMenuHandler := kelolamenuhttp.NewHandler(kelola_menu.NewRepositori(db))
 	laporan10PenyakitHandler := laporan10penyakithttp.NewHandler(
