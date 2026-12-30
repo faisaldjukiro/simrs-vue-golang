@@ -314,7 +314,7 @@ func (r *Repositori) MutasiDenganBukti(ctx context.Context, in Input, metode, us
 		if !admin && (username == "" || in.Data["nip"] != username) {
 			return ErrAkses
 		}
-		if !admin && in.Data["status_verifikasi"] == "Terverifikasi" && in.Data["nip_verifikator"] != username {
+		if !admin && in.Data["status_verifikasi"] == "Terverifikasi" && in.Data["nip_verifikator"] != "" && in.Data["nip_verifikator"] != in.Asli["nip_verifikator"] && in.Data["nip_verifikator"] != username {
 			return fmt.Errorf("%w: verifikator harus sesuai petugas login", ErrAkses)
 		}
 	}

@@ -75,7 +75,6 @@ export const bidangVerifikasi = [
   { key: 'catatan_verifikasi', label: 'Catatan Hasil Verifikasi' },
   { key: 'status_verifikasi', label: 'Status Verifikasi' },
   { key: 'tanggal_verifikasi', label: 'Waktu Verifikasi (WITA)' },
-  { key: 'nip_verifikator', label: 'NIP Verifikator' },
 ] as const
 
 export const pilihanPemahaman = ['Belum memahami', 'Sebagian memahami', 'Memahami']

@@ -18,7 +18,7 @@ const {
   waktuSekarang, reset, muat, cariReferensi, edit, mutasi, cetak, printing, cetakAktif,
   fotoPetugas, fotoPenerima, kameraAktif, detail, detailFotoGagal, detailFotoPenerimaGagal,
   fotoPenerimaTersedia, namaPenerimaTersedia,
-  detailCatatan, bidangDetail, verifikator, terverifikasi, ubahStatusVerifikasi, waktuVerifikasiSekarang,
+  detailCatatan, bidangDetail, terverifikasi, ubahStatusVerifikasi, waktuVerifikasiSekarang,
   pilihanBidang, nilaiPilihan, pilihBidang, materiTerpilih, pilihMateri,
   parafTersedia, parafPenerimaTersedia, parafDibatalkan, kekuranganVerifikasi,
   jenisBukti, pilihJenisBukti, buktiGanda,
@@ -119,20 +119,15 @@ const {
                 :disabled="terkunci" @update:model-value="ubahStatusVerifikasi" />
               <FormInput v-model="form.tanggal_verifikasi" label="Waktu Verifikasi (WITA)" type="datetime-local"
                 step="1" :required="terverifikasi" :disabled="terkunci || !terverifikasi" />
-              <InputPencarian v-model="verifikator" label="Petugas Verifikator"
-                :search="q => cariReferensi('petugas', q)" :required="terverifikasi"
-                :disabled="terkunci || !terverifikasi || !bolehPilihPetugas" />
             </div>
             <FormInput class="edukasi-catatan-verifikasi" v-model="form.catatan_verifikasi"
-              label="Catatan Hasil Verifikasi" jenis="textarea" :rows="4" :maxlength="65535" :required="terverifikasi"
+              label="Catatan Hasil Verifikasi" jenis="textarea" :rows="4" :maxlength="65535"
               :disabled="terkunci"
               hint="Catat cara memeriksa pemahaman, respons penerima, hasil penilaian, dan rencana edukasi ulang bila belum memahami." />
             <button v-if="terverifikasi" type="button" class="clinical-button secondary" :disabled="terkunci"
               @click="waktuVerifikasiSekarang">
               <RefreshCw :size="15" /> Waktu Verifikasi Sekarang
             </button>
-            <p class="edukasi-petunjuk">Verifikator mengikuti petugas login. Administrator dapat memilih petugas
-              verifikator.</p>
           </section>
           <section class="edukasi-bagian" aria-labelledby="bukti-edukasi-title">
             <h4 id="bukti-edukasi-title" class="edukasi-subjudul">Bukti Edukasi</h4>
@@ -144,9 +139,9 @@ const {
               disimpan.</p>
             <p v-if="buktiGanda" class="patient-error" role="alert">Catatan ini memuat paraf dan foto. Pilih satu jenis
               bukti sebelum menyimpan atau mencetak ulang.</p>
-            <FormInput v-if="jenisBukti || (form.penerima && form.penerima !== 'Pasien')" v-model="form.nama_penerima"
+            <FormInput v-if="jenisBukti || !!form.penerima?.trim()" v-model="form.nama_penerima"
               label="Nama Penerima Edukasi" :maxlength="100"
-              :required="terverifikasi || (!!form.penerima?.trim() && form.penerima.trim() !== 'Pasien')"
+              :required="terverifikasi || (!!form.penerima?.trim() && form.penerima.trim().toLowerCase() !== 'pasien')"
               :disabled="terkunci || !namaPenerimaTersedia"
               hint="Otomatis terisi nama pasien jika penerima Pasien; wajib diisi jika penerima selain Pasien." />
             <div v-if="jenisBukti === 'foto'" class="edukasi-foto">
@@ -294,7 +289,6 @@ const {
               <strong>{{ r.data.status_verifikasi || 'Belum dicatat' }}</strong>
               <span>{{ r.data.tingkat_pemahaman || 'Pemahaman belum dinilai' }}</span>
               <span v-if="r.data.tanggal_verifikasi">{{ r.data.tanggal_verifikasi }} WITA</span>
-              <span v-if="r.data.nip_verifikator">{{ r.nama_verifikator || r.data.nip_verifikator }}</span>
             </div>
           </template>
         </Column>
@@ -341,10 +335,6 @@ const {
           <div v-for="bidang in bidangDetail" :key="bidang.key">
             <dt>{{ bidang.label }}</dt>
             <dd>{{ detailCatatan.data[bidang.key] || 'Belum dicatat' }}</dd>
-          </div>
-          <div>
-            <dt>Nama Verifikator</dt>
-            <dd>{{ detailCatatan.nama_verifikator || 'Belum dicatat' }}</dd>
           </div>
           <div>
             <dt>Paraf Petugas</dt>

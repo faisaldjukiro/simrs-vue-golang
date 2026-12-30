@@ -47,7 +47,7 @@ func validasiAsesmen(in *Input, fotoBaru map[string]bool) error {
 	switch in.Data["status_verifikasi"] {
 	case "", "Belum diverifikasi":
 		if in.Data["tanggal_verifikasi"] != "" || in.Data["nip_verifikator"] != "" {
-			return fmt.Errorf("%w: waktu dan petugas verifikasi hanya diisi saat status Terverifikasi", ErrValidasi)
+			return fmt.Errorf("%w: waktu verifikasi hanya diisi saat status Terverifikasi", ErrValidasi)
 		}
 	case "Terverifikasi":
 		for _, bidang := range []struct{ key, label string }{
@@ -55,14 +55,14 @@ func validasiAsesmen(in *Input, fotoBaru map[string]bool) error {
 			{"bahasa", "bahasa"}, {"hambatan_emosional", "hambatan emosional"}, {"motivasi", "motivasi"},
 			{"keterbatasan_fisik", "keterbatasan fisik"}, {"keterbatasan_kognitif", "keterbatasan kognitif"},
 			{"kesediaan_menerima", "kesediaan menerima informasi"}, {"nilai_budaya", "nilai budaya / keyakinan"},
-			{"materi", "materi edukasi"}, {"penerima", "penerima edukasi"}, {"catatan_verifikasi", "catatan hasil verifikasi"},
+			{"materi", "materi edukasi"}, {"penerima", "penerima edukasi"},
 		} {
 			if strings.TrimSpace(in.Data[bidang.key]) == "" {
 				return fmt.Errorf("%w: lengkapi %s sebelum verifikasi", ErrValidasi, bidang.label)
 			}
 		}
-		if in.Data["tingkat_pemahaman"] == "" || in.Data["tanggal_verifikasi"] == "" || in.Data["nip_verifikator"] == "" {
-			return fmt.Errorf("%w: lengkapi tingkat pemahaman, waktu, dan petugas verifikasi", ErrValidasi)
+		if in.Data["tingkat_pemahaman"] == "" || in.Data["tanggal_verifikasi"] == "" {
+			return fmt.Errorf("%w: lengkapi tingkat pemahaman dan waktu verifikasi", ErrValidasi)
 		}
 		waktu := strings.ReplaceAll(in.Data["tanggal_verifikasi"], "T", " ")
 		if len(waktu) == 16 {
