@@ -98,16 +98,13 @@ export async function cetakEdukasiPasien(
         th.scope = 'row'
         th.textContent = b.label
         tr.append(th)
-        tr.insertCell().textContent = (b.key === 'nama_verifikator' ? r.nama_verifikator : r.data[b.key]) || 'Belum dicatat'
+        tr.insertCell().textContent = r.data[b.key] || 'Belum dicatat'
       }
       lembar.append(table)
     }
     bagian('Pelaksanaan Edukasi', [...bidangEdukasi])
     bagian('Asesmen Kebutuhan Belajar', bidangAsesmen)
-    bagian('Pemahaman dan Verifikasi', [
-      ...bidangVerifikasi.filter(b => b.key !== 'nip_verifikator'),
-      { key: 'nama_verifikator', label: 'Nama Verifikator' },
-    ])
+    bagian('Pemahaman dan Verifikasi', [...bidangVerifikasi])
     if (adaFoto(r)) {
       const dokumentasi = elemen('section', '', 'dokumentasi')
       for (const [label, url, nama] of [

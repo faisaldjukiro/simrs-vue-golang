@@ -23,7 +23,6 @@ export function useEdukasiPasien(props: PropsEdukasi) {
   const editing = ref<CatatanEdukasi | null>(null)
   const detail = ref<CatatanEdukasi | null>(null)
   const detailCatatan = ref<CatatanEdukasi | null>(null)
-  const verifikator = ref<Record<string, string>>({})
   const hapusTarget = ref<CatatanEdukasi | null>(null)
   const petugas = ref<Record<string, string>>({})
   const ruangan = ref<Record<string, string>>({})
@@ -48,15 +47,18 @@ export function useEdukasiPasien(props: PropsEdukasi) {
     const nilai = form[bidang.key] || ''
     return isianLainnya[bidang.key] || (nilai && !bidang.pilihan?.includes(nilai)) ? '__lainnya__' : nilai
   }
+  function namaPasienAktif() {
+    return (props.patient.nama_pasien || props.patient.nm_pasien || '').trim()
+  }
   function pilihBidang(bidang: BidangAsesmen, nilai: string) {
     if (terkunci.value) return
     isianLainnya[bidang.key] = nilai === '__lainnya__'
     form[bidang.key] = nilai === '__lainnya__' ? '' : nilai
     if (bidang.key === 'penerima') {
-      const namaPasien = props.patient.nm_pasien?.trim() || ''
-      if (nilai === 'Pasien' && namaPasien) {
-        form.nama_penerima = namaPasien
-      } else if (nilai !== 'Pasien' && namaPasien && form.nama_penerima?.trim() === namaPasien) {
+      const namaPasien = namaPasienAktif()
+      if (nilai === 'Pasien') {
+        if (namaPenerimaTersedia.value) form.nama_penerima = namaPasien
+      } else if (namaPasien && form.nama_penerima?.trim() === namaPasien) {
         form.nama_penerima = ''
       }
     }
@@ -91,7 +93,7 @@ export function useEdukasiPasien(props: PropsEdukasi) {
     !errorFilter.value &&
     (!mulai.value || r.data.tgl_perawatan >= mulai.value) &&
     (!selesai.value || r.data.tgl_perawatan <= selesai.value) &&
-    [r.nama_petugas, r.nama_ruangan, r.nama_verifikator, r.sumber,
+    [r.nama_petugas, r.nama_ruangan, r.sumber,
       ...Object.entries(r.data).filter(([k]) => !k.startsWith('paraf_')).map(([, v]) => v)].join(' ').toLocaleLowerCase()
       .includes(keyword.value.trim().toLocaleLowerCase()),
   ).map(r => ({ ...r, kunci: r.sumber + ':' + r.data.tgl_perawatan + ' ' + r.data.jam_rawat })))
@@ -102,7 +104,6 @@ export function useEdukasiPasien(props: PropsEdukasi) {
   const kekuranganVerifikasi = computed(() => [
     ...bidangAsesmen,
     { key: 'materi', label: 'Materi Edukasi' }, { key: 'penerima', label: 'Penerima Edukasi' },
-    { key: 'catatan_verifikasi', label: 'Catatan Hasil Verifikasi' },
     { key: 'tingkat_pemahaman', label: 'Tingkat Pemahaman' },
     { key: 'tanggal_verifikasi', label: 'Waktu Verifikasi' },
     { key: 'nama_penerima', label: 'Nama Penerima' },
@@ -115,7 +116,7 @@ export function useEdukasiPasien(props: PropsEdukasi) {
       ...(!form.paraf_penerima ? ['Paraf Penerima'] : []),
     ]))
   watch(() => [JSON.stringify(Object.keys(form).filter(k => !['paraf_petugas', 'paraf_penerima', 'foto', 'foto_penerima'].includes(k)).map(k => [k, form[k]])),
-    petugas.value.kode, ruangan.value.kode, verifikator.value.kode], () => {
+    petugas.value.kode, ruangan.value.kode], () => {
     if (!mengisiForm && (form.paraf_petugas || form.paraf_penerima)) {
       form.paraf_petugas = ''
       form.paraf_penerima = ''
@@ -131,10 +132,8 @@ export function useEdukasiPasien(props: PropsEdukasi) {
     form.status_verifikasi = value
     if (value === 'Terverifikasi') {
       if (!form.tanggal_verifikasi) waktuVerifikasiSekarang()
-      if (!verifikator.value.kode) verifikator.value = { ...petugasLogin.value }
     } else {
       form.tanggal_verifikasi = ''
-      verifikator.value = {}
       form.nip_verifikator = ''
     }
   }
@@ -169,7 +168,7 @@ export function useEdukasiPasien(props: PropsEdukasi) {
     Object.keys(form).forEach(k => delete form[k])
     for (const b of bidangDetail) form[b.key] = ''
     form.status_verifikasi = 'Belum diverifikasi'
-    verifikator.value = {}
+    form.nip_verifikator = ''
     form.foto = ''
     form.foto_penerima = ''
     form.paraf_petugas = ''
@@ -189,7 +188,13 @@ export function useEdukasiPasien(props: PropsEdukasi) {
     try {
       const hasil = await api<HasilEdukasi>('?' + new URLSearchParams({ no_rawat: props.patient.no_rawat }))
       if (konteks !== generasi || id !== urutan) return
-      records.value = hasil.catatan
+      const versi = Date.now()
+      const tambahVersi = (url: string) => url ? `${url}${url.includes('?') ? '&' : '?'}v=${versi}` : ''
+      records.value = hasil.catatan.map(c => ({
+        ...c,
+        foto_url: tambahVersi(c.foto_url),
+        foto_penerima_url: tambahVersi(c.foto_penerima_url),
+      }))
       petugasLogin.value = hasil.petugas_login
       bolehPilihPetugas.value = hasil.boleh_pilih_petugas
       parafTersedia.value = hasil.paraf_tersedia === true
@@ -248,12 +253,12 @@ export function useEdukasiPasien(props: PropsEdukasi) {
     Object.assign(form, row.data)
     if (form.jam_rawat?.endsWith(':00')) form.jam_rawat = form.jam_rawat.slice(0, 5)
     form.tanggal_verifikasi = (row.data.tanggal_verifikasi || '').replace(' ', 'T')
-    verifikator.value = { kode: row.data.nip_verifikator, nama: row.nama_verifikator }
     petugas.value = { kode: row.data.nip, nama: row.nama_petugas }
     ruangan.value = { kode: row.data.kd_ruangan, nama: row.nama_ruangan }
     bukti.muatJenis()
-    if (form.penerima?.trim().toLowerCase() === 'pasien' && !form.nama_penerima?.trim() && props.patient.nm_pasien?.trim()) {
-      form.nama_penerima = props.patient.nm_pasien.trim()
+    const namaPasien = namaPasienAktif()
+    if (form.penerima?.trim().toLowerCase() === 'pasien' && !form.nama_penerima?.trim() && namaPasien && namaPenerimaTersedia.value) {
+      form.nama_penerima = namaPasien
     }
     mengisiForm = false
   }
@@ -271,9 +276,9 @@ export function useEdukasiPasien(props: PropsEdukasi) {
     }
     if (!hapus) {
       const penerima = form.penerima?.trim() || ''
-      const namaPasien = props.patient.nm_pasien?.trim() || ''
+      const namaPasien = namaPasienAktif()
       if (penerima.toLowerCase() === 'pasien') {
-        if (!form.nama_penerima?.trim() && namaPasien) {
+        if (!form.nama_penerima?.trim() && namaPasien && namaPenerimaTersedia.value) {
           form.nama_penerima = namaPasien
         }
       } else if (penerima && !form.nama_penerima?.trim()) {
@@ -305,8 +310,8 @@ export function useEdukasiPasien(props: PropsEdukasi) {
         errorSimpan.value = 'Lengkapi sebelum verifikasi: ' + kekuranganVerifikasi.value.join(', ') + '.'
         return
       }
-      if (!form.tingkat_pemahaman || !form.tanggal_verifikasi || !verifikator.value.kode) {
-        errorSimpan.value = 'Lengkapi tingkat pemahaman, waktu, dan petugas verifikasi.'
+      if (!form.tingkat_pemahaman || !form.tanggal_verifikasi) {
+        errorSimpan.value = 'Lengkapi tingkat pemahaman dan waktu verifikasi.'
         return
       }
       const waktu = form.tanggal_verifikasi.replace('T', ' ')
@@ -323,7 +328,7 @@ export function useEdukasiPasien(props: PropsEdukasi) {
         sumber: hapus ? hapusTarget.value?.sumber : editing.value?.sumber,
         data: hapus ? undefined : { ...form, nip: petugas.value.kode, kd_ruangan: ruangan.value.kode || '',
           tanggal_verifikasi: terverifikasi.value ? form.tanggal_verifikasi.replace('T', ' ') : '',
-          nip_verifikator: terverifikasi.value ? verifikator.value.kode : '' },
+          nip_verifikator: terverifikasi.value ? (form.nip_verifikator || '') : '' },
         asli: hapus ? hapusTarget.value?.data : editing.value?.data,
       })
       let body: string | FormData = payload
@@ -383,7 +388,7 @@ export function useEdukasiPasien(props: PropsEdukasi) {
     waktuSekarang, reset, muat, cariReferensi, edit, mutasi,
     fotoPetugas, fotoPenerima, kameraAktif, detailFotoGagal, detailFotoPenerimaGagal,
     fotoPenerimaTersedia, namaPenerimaTersedia,
-    detailCatatan, bidangDetail, verifikator, terverifikasi, ubahStatusVerifikasi, waktuVerifikasiSekarang,
+    detailCatatan, bidangDetail, terverifikasi, ubahStatusVerifikasi, waktuVerifikasiSekarang,
     pilihanBidang, nilaiPilihan, pilihBidang, materiTerpilih, pilihMateri,
     parafTersedia, parafDibatalkan, kekuranganVerifikasi,
     jenisBukti, pilihJenisBukti, buktiGanda, parafPenerimaTersedia,
