@@ -64,7 +64,7 @@ func bacaInput(c *gin.Context) (edukasi_pasien.Input, map[string]*multipart.File
 	return in, files, nil
 }
 
-func siapkanFoto(file *multipart.FileHeader) (string, error) {
+func siapkanFoto(file *multipart.FileHeader, metode, prefix, lokasiLama string) (string, error) {
 	f, err := file.Open()
 	if err != nil {
 		return "", fmt.Errorf("%w: foto tidak dapat dibaca", edukasi_pasien.ErrValidasi)
@@ -78,11 +78,32 @@ func siapkanFoto(file *multipart.FileHeader) (string, error) {
 	if format == "png" {
 		ext = ".png"
 	}
+	if metode == http.MethodPut {
+		if namaLama, ok := namaFotoBisaDitumpuk(prefix, lokasiLama, ext); ok {
+			return namaLama, nil
+		}
+	}
 	acak := make([]byte, 16)
 	if _, err = rand.Read(acak); err != nil {
 		return "", err
 	}
 	return "edukasi-" + hex.EncodeToString(acak) + ext, nil
+}
+
+func namaFotoBisaDitumpuk(prefix, lokasiLama, ext string) (string, bool) {
+	lokasiLama = strings.TrimSpace(lokasiLama)
+	awalan := prefix + "/"
+	if prefix == "" || !strings.HasPrefix(lokasiLama, awalan) {
+		return "", false
+	}
+	nama := strings.TrimPrefix(lokasiLama, awalan)
+	if nama == "" || nama == "." || nama == ".." || strings.ContainsAny(nama, "/\\?#") {
+		return "", false
+	}
+	if !strings.HasPrefix(nama, "edukasi-") || !strings.EqualFold(path.Ext(nama), ext) {
+		return "", false
+	}
+	return nama, true
 }
 
 func (h *Handler) unggahFoto(ctx context.Context, file *multipart.FileHeader, nama, noRawat string) (string, error) {

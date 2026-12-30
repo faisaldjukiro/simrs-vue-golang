@@ -85,7 +85,7 @@ func (h *Handler) proses(c *gin.Context) {
 	}
 	unggah := map[string]func() (string, error){}
 	for key, file := range files {
-		nama, err := siapkanFoto(file)
+		nama, err := siapkanFoto(file, c.Request.Method, h.foto.prefix, in.Asli[key])
 		if err != nil {
 			tulisError(c, err)
 			return

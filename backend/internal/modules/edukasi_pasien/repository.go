@@ -467,27 +467,31 @@ func (r *Repositori) MutasiDenganBukti(ctx context.Context, in Input, metode, us
 			if lokasi == "" || len(lokasi) > 255 {
 				return fmt.Errorf("%w: lokasi foto tidak valid", ErrValidasi)
 			}
-			setFoto = append(setFoto, k+"=?")
-			nilaiFoto = append(nilaiFoto, lokasi)
-		}
-		whereFoto, argsFoto := khanzamutasi.Kondisi(kolom, baru)
-		// Kondisi membandingkan COALESCE(nilai,''); parameter NULL harus menjadi string kosong.
-		for i, nilai := range argsFoto {
-			if nilai == nil {
-				argsFoto[i] = ""
+			if lokasi != in.Data[k] {
+				setFoto = append(setFoto, k+"=?")
+				nilaiFoto = append(nilaiFoto, lokasi)
 			}
 		}
-		hasil, e := tx.ExecContext(ctx, "UPDATE "+tabel+" SET "+strings.Join(setFoto, ",")+" WHERE "+whereFoto+" LIMIT 1", append(nilaiFoto, argsFoto...)...)
-		err = e
-		if err != nil {
-			return err
-		}
-		jumlah, e := hasil.RowsAffected()
-		if e != nil {
-			return e
-		}
-		if jumlah != 1 {
-			return ErrKonflik
+		if len(setFoto) > 0 {
+			whereFoto, argsFoto := khanzamutasi.Kondisi(kolom, baru)
+			// Kondisi membandingkan COALESCE(nilai,''); parameter NULL harus menjadi string kosong.
+			for i, nilai := range argsFoto {
+				if nilai == nil {
+					argsFoto[i] = ""
+				}
+			}
+			hasil, e := tx.ExecContext(ctx, "UPDATE "+tabel+" SET "+strings.Join(setFoto, ",")+" WHERE "+whereFoto+" LIMIT 1", append(nilaiFoto, argsFoto...)...)
+			err = e
+			if err != nil {
+				return err
+			}
+			jumlah, e := hasil.RowsAffected()
+			if e != nil {
+				return e
+			}
+			if jumlah != 1 {
+				return ErrKonflik
+			}
 		}
 	}
 	return tx.Commit()

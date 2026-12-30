@@ -188,7 +188,13 @@ export function useEdukasiPasien(props: PropsEdukasi) {
     try {
       const hasil = await api<HasilEdukasi>('?' + new URLSearchParams({ no_rawat: props.patient.no_rawat }))
       if (konteks !== generasi || id !== urutan) return
-      records.value = hasil.catatan
+      const versi = Date.now()
+      const tambahVersi = (url: string) => url ? `${url}${url.includes('?') ? '&' : '?'}v=${versi}` : ''
+      records.value = hasil.catatan.map(c => ({
+        ...c,
+        foto_url: tambahVersi(c.foto_url),
+        foto_penerima_url: tambahVersi(c.foto_penerima_url),
+      }))
       petugasLogin.value = hasil.petugas_login
       bolehPilihPetugas.value = hasil.boleh_pilih_petugas
       parafTersedia.value = hasil.paraf_tersedia === true
